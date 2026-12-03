@@ -58,7 +58,7 @@ LadderChannel makeChannel(uint8_t buttons, int8_t pin, const uint16_t* threshold
 }
 
 const uint16_t STERNUM_TH[] = {800, 2400};
-const uint8_t STERNUM_PS[][3] = {{10, 11, 12}, {13, 14, 15}};
+const uint8_t STERNUM_PS[][3] = {{2, 3, 4}, {13, 14, 15}};
 const uint16_t APEX_TH[] = {500, 1500, 2600};
 const uint8_t APEX_PS[][3] = {{16, 17, 18}, {19, 20, 21}, {22, 23, 24}};
 

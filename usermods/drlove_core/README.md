@@ -134,9 +134,13 @@ Bouwdefaults gelden alleen bij een lege configuratie. Bestaat er al een `cfg.jso
 2. **Config → Usermods → DrLove Ladder**: pinnen, drempels (mV), tijden (ms) en per knop
    drie preset-ID's `[kort, lang, dubbel]`; 0 = geen actie. Onder `flash`: aan/uit, pin,
    preset (30) en nalooptijd (300 ms). `ignoreWhenOff` negeert ladderacties als WLED uit staat.
-3. Presets 10–24 en 30 aanmaken (of `examples/presets.json` uploaden via **Config → Security & Updates → Restore presets**).
+3. Presets 2–4 moeten bestaan voor de Dr Love-hartprogramma's. **STERNUM K1** gebruikt standaard:
+   kort = preset 2 (kloppend hart), lang = preset 3 (hart + ECG) en dubbel = preset 4 (flatline).
+   Presets 10–24 en 30 zijn voorbeelden voor de overige ladderknoppen en flitssync; die kun je
+   aanmaken of `examples/presets.json` uploaden via **Config → Security & Updates → Restore presets**.
    `examples/cfg.json` kan op dezelfde plek als configuratie teruggezet worden; pas eerst
-   het AP-wachtwoord (`verander-mij`) aan.
+   het AP-wachtwoord (`verander-mij`) aan. Bij een al ingestelde WLED moeten de drie K1-ID's
+   handmatig worden aangepast onder **Config → Usermods → DrLove Ladder**.
 
 Let op de schakelaar: WLED's *Switch* betekent **contact dicht = WLED uit**, contact open = aan.
 GPIO43 is ook UART0-TX; bij het opstarten staat daar even de ROM-bootlog op.
