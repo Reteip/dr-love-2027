@@ -1,0 +1,28 @@
+# Dr Love host op de Synology (Container Manager → Project → "Maken" → deze map met dit bestand).
+# Zet de waarden in een .env-bestand naast dit bestand (zie .env.example); dat bestand nooit committen.
+services:
+  drlove:
+    image: ghcr.io/reteip/dr-love-2027-host:${DRLOVE_TAG:-latest}
+    container_name: drlove-host
+    restart: unless-stopped
+    environment:
+      DRLOVE_PASSWORD: ${DRLOVE_PASSWORD:?zet DRLOVE_PASSWORD in .env}
+      WLED_HOST: ${WLED_HOST:?zet WLED_HOST in .env (IP van het kostuum)}
+      SCENE: ${SCENE:-Defribilator_Proto}
+      RATE_PER_SEC: ${RATE_PER_SEC:-6}
+      RATE_BURST: ${RATE_BURST:-12}
+      GLOBAL_RATE_PER_SEC: ${GLOBAL_RATE_PER_SEC:-25}
+      MAX_HOLD_SEC: ${MAX_HOLD_SEC:-8}
+      MAX_VISITORS: ${MAX_VISITORS:-100}
+    ports:
+      - "${LAN_PORT:-8027}:8080"   # testen in je eigen netwerk: http://<nas>:8027
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: drlove-tunnel
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?zet TUNNEL_TOKEN in .env}
+    depends_on:
+      - drlove

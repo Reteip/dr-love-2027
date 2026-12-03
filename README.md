@@ -9,6 +9,9 @@ op basis van de Fusion 360-onderdelen.
 Download de nieuwste [release](../../releases/latest) voor macOS of Windows, pak de zip uit en start `DrLove`.
 In de browser krijg je dan de **simulator** en een **firmware-installer** (Chrome/Edge, via USB); zie `LEESMIJ.txt`.
 
+Online laten spelen met het echte kostuum (Docker op de NAS, achter een Cloudflare Tunnel en een wachtwoord):
+zie [`host/README.md`](host/README.md).
+
 ## Mappen
 
 | Map | Inhoud |
@@ -18,6 +21,7 @@ In de browser krijg je dan de **simulator** en een **firmware-installer** (Chrom
 | `WLED` | submodule: upstream WLED **v16.0.1**, ongewijzigd |
 | [`sim`](sim) | simulator (`viewer/`), scènes uit Fusion (`scenes/`), Fusion-exportscript en scènetool (`tools/`) |
 | [`release`](release) | launcher (Go) en het script dat de offline webbundel samenstelt |
+| [`host`](host) | Dr Love host: simulator online met wachtwoord, beveiligde proxy naar het echte kostuum (Docker) |
 
 ## Ontwikkelen
 
@@ -33,6 +37,7 @@ cd WLED && pio run -e drlove_aed -t upload
 # tests
 (cd usermods/drlove_core && pio test -e native)
 (cd sim && python3 -m pytest -q tools/test_drlove_scene.py)
+(cd host && go test -race ./...)
 
 # simulator vanuit de bron
 sim/serve.sh Defribilator_Proto            # http://localhost:8000/viewer/
@@ -54,5 +59,7 @@ en de losse firmware-images:
 ```sh
 git tag v1.0.0 && git push origin v1.0.0
 ```
+
+Dezelfde tag publiceert ook de host-image `ghcr.io/reteip/dr-love-2027-host:<versie>` en `:latest`.
 
 WLED valt onder de EUPL-1.2-licentie; de broncode staat via de submodule in deze repo.

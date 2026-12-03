@@ -20,5 +20,16 @@ jobs:
       - name: Scene tool tests
         run: cd sim && python -m pytest -q tools/test_drlove_scene.py
 
+  host:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: host/go.mod
+          cache-dependency-path: host/go.sum
+      - name: Host server tests
+        run: cd host && test -z "$(gofmt -l .)" && go vet ./... && go test -race ./...
+
   firmware:
     uses: ./.github/workflows/firmware.yml

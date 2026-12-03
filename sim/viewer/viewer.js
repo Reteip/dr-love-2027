@@ -246,7 +246,8 @@ function openSocket(host) {
   lastFrame = -Infinity;
   lastLiveRequest = performance.now();
   setStatus(`verbinden met ${host}…`);
-  const socket = ws = new WebSocket(`ws://${host}/ws`);
+  // https pages (Dr Love host behind Cloudflare) can only open wss://
+  const socket = ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${host}/ws`);
   socket.binaryType = 'arraybuffer';
   socket.onmessage = ({ data }) => {
     if (socket !== ws) return;
@@ -293,6 +294,7 @@ function reportLiveStatus(warning = liveWarning) {
 function onText(txt) {
   let j;
   try { j = JSON.parse(txt); } catch { return; }
+  if (j.hostNotice) setAedStatus(j.hostNotice, 'err');
   if (j.state) updateAedState(j.state);
   if (j.info?.leds) {
     const first = !wledInfo;
@@ -607,12 +609,14 @@ function animate(t) {
   composer.render();
 }
 
-const savedHost = params.get('wled') || localStorage.getItem('drlove.wled');
+// ?wled=self: the page is served by the Dr Love host, which relays to the costume
+const wledParam = params.get('wled') === 'self' ? location.host : params.get('wled');
+const savedHost = wledParam || localStorage.getItem('drlove.wled');
 $('ip').value = savedHost || 'drlove.local';
 loadScene()
   .then(() => {
     if ($('xray').checked) $('xray').dispatchEvent(new Event('change'));
-    if (params.get('wled')) connect();
+    if (wledParam) connect();
   })
   .catch((e) => { $('sceneinfo').innerHTML = `<span style="color:#f77">Scene laden mislukt: ${e.message}</span>`; });
 requestAnimationFrame(animate);

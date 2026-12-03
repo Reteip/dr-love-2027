@@ -2,6 +2,7 @@
 """Assemble the offline web bundle that the Dr Love launcher serves.
 
     python3 release/stage.py --version v1.0.0 [--firmware WLED/build_output] [--out release/launcher/web]
+    python3 release/stage.py --no-firmware --out /web     # simulator only (Dr Love host, Docker)
 
 Result:
     index.html               start page (simulator / firmware flashen)
@@ -123,13 +124,15 @@ def main():
     ap.add_argument("--version", default="dev")
     ap.add_argument("--firmware", type=Path, default=ROOT / "WLED/build_output")
     ap.add_argument("--out", type=Path, default=ROOT / "release/launcher/web")
+    ap.add_argument("--no-firmware", action="store_true", help="alleen simulator (voor de Dr Love host)")
     a = ap.parse_args()
     if a.out.exists():
         shutil.rmtree(a.out)
     a.out.mkdir(parents=True)
     stage_vendor(a.out)
     stage_sim(a.out)
-    stage_firmware(a.out, a.firmware, a.version)
+    if not a.no_firmware:
+        stage_firmware(a.out, a.firmware, a.version)
     start = (ROOT / "release/index.html").read_text(encoding="utf-8")
     (a.out / "index.html").write_text(start.replace("{{VERSION}}", html.escape(a.version)), encoding="utf-8")
     (a.out / "version.txt").write_text(a.version + "\n")

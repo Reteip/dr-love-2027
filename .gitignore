@@ -8,3 +8,5 @@ __pycache__/
 # lokaal
 .mcp.json
 .DS_Store
+# geheimen
+.env

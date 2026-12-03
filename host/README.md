@@ -1,0 +1,80 @@
+# Dr Love host: online spelen met het echte kostuum
+
+Bezoekers openen bijvoorbeeld `https://drlove.jouwsite.nl` en loggen in met één gedeeld wachtwoord. Daarna zien ze de
+simulator met de leds **live** van het echte kostuum, en kunnen ze de AED-bediening indrukken. De ladderknoppen, de
+strobe, de WLED-knoppen en aan/uit gaan dan echt naar de ESP.
+
+```
+bezoeker ──https──▶ Cloudflare ──tunnel──▶ Synology (Docker)
+                                            ├─ cloudflared
+                                            └─ drlove-host ──ws──▶ WLED (kostuum, thuiswifi)
+```
+
+## Wat de server doet
+
+- Er is een **wachtwoordpagina** (`/login`). Na het inloggen blijft een sessie-cookie 30 dagen geldig. Na 10 foute
+  pogingen per IP wordt dat IP 15 minuten geblokkeerd.
+- **Alleen AED-commando's** komen door: `DrLove.btn` 1–4 (kort/lang/dubbel), de ladder (STERNUM K1–K2, APEX K1–K3),
+  de flitssync en `on`. Elk bericht wordt opnieuw opgebouwd uit gecontroleerde velden. Instellingen, presets
+  opslaan, OTA-updates en de WLED-webpagina's zijn niet bereikbaar.
+- De server houdt **één verbinding** met WLED open en verdeelt de status en het live beeld over alle bezoekers. WLED
+  zelf kan maar een paar websocket-clients aan. De livefeed loopt alleen als er iemand kijkt.
+- **Iedereen tegelijk, met een limiet:** per bezoeker standaard 6 drukken per seconde (piek 12), en alle bezoekers
+  samen maximaal 25 per seconde naar het kostuum. Wie te snel gaat, ziet "Rustig aan".
+- **Ladders zoals in de hardware:** drukken twee mensen op dezelfde pad, dan wint de laagste knop (laagste spanning).
+  Na 8 s vasthouden laat de server de knop los. Sluit iemand de pagina tijdens het indrukken, dan laat de server de
+  knop ook los.
+
+## Installatie op de Synology
+
+1. **Kostuum op de thuiswifi.** Ga in WLED naar *Config → WiFi Setup*, vul je wifi in en geef het kostuum in je
+   router een vast IP-adres (DHCP-reservering). Zonder thuisnetwerk, bijvoorbeeld tijdens carnaval, opent WLED
+   gewoon weer zijn eigen access point `DrLove-AED`.
+2. **Cloudflare Tunnel aanmaken.** Ga in het Cloudflare-dashboard naar *Zero Trust → Networks → Tunnels → Create
+   tunnel*, kies *Cloudflared* en geef de tunnel een naam. Kopieer het **token** uit het Docker-commando. Voeg bij
+   *Public hostname* bijvoorbeeld `drlove.jouwsite.nl` toe, met service `HTTP` → `drlove:8080`.
+3. **Project in Container Manager.** Maak een map, bijvoorbeeld `/docker/drlove`, en zet daarin
+   [docker-compose.yml](docker-compose.yml) en een `.env` op basis van [.env.example](.env.example). Vul in:
+   `DRLOVE_PASSWORD`, `WLED_HOST` (het vaste IP) en `TUNNEL_TOKEN`. Kies daarna in Container Manager *Project →
+   Maken*, selecteer die map en start het project.
+4. Testen in je eigen netwerk kan via `http://<nas-ip>:8027`. Van buitenaf ga je naar `https://drlove.jouwsite.nl`.
+
+De image `ghcr.io/reteip/dr-love-2027-host` wordt gebouwd voor amd64 en arm64. Bijwerken doe je in Container
+Manager met *Project → Actie → Bouwen* (of `docker compose pull && docker compose up -d`):
+
+| Tag | Wanneer |
+|---|---|
+| `latest`, `v1.2.3` | bij elke release (tag `v*`) |
+| `edge` | als je de workflow *Host image* handmatig start in GitHub Actions; om te testen vóór een release |
+
+> Iedereen met het wachtwoord kan het kostuum ook uitzetten (`on`). Het wachtwoord wijzigen in `.env` en het project
+> herstarten logt iedereen uit.
+
+## Lokaal ontwikkelen
+
+Simulator en server draaien direct vanuit de repo. three.js komt in dat geval van de CDN.
+
+```sh
+cd host
+DRLOVE_PASSWORD=testtest123 go run . -web ../sim -wled 192.168.1.120 -listen 127.0.0.1:8090
+# open http://127.0.0.1:8090  (wachtwoord testtest123)
+go test -race ./...
+```
+
+Docker lokaal bouwen gaat vanuit de repo-root: `docker build -f host/Dockerfile -t drlove-host .`
+
+Flashen en offline gebruik blijven via de gewone launcher (`release/launcher`), want Web Serial werkt niet via de
+host.
+
+## Instellingen
+
+| Omgevingsvariabele | Standaard | |
+|---|---|---|
+| `DRLOVE_PASSWORD` | – | verplicht, minimaal 8 tekens |
+| `WLED_HOST` | `drlove.local` | gebruik in Docker een IP-adres |
+| `SCENE` | `Defribilator_Proto` | scene in `sim/scenes` |
+| `RATE_PER_SEC` / `RATE_BURST` | 6 / 12 | drukken per bezoeker |
+| `GLOBAL_RATE_PER_SEC` | 25 | alle bezoekers samen |
+| `MAX_HOLD_SEC` | 8 | maximale tijd dat een knop vastgehouden mag worden |
+| `MAX_VISITORS` | 100 | gelijktijdige verbindingen |
+| `SESSION_SECRET` | afgeleid van het wachtwoord | optioneel |

@@ -1,0 +1,8 @@
+.git
+WLED
+dist
+release/launcher
+sim/fusion
+**/.pio*
+**/__pycache__
+**/.env
