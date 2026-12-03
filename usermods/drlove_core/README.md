@@ -198,7 +198,11 @@ Die koppeling is een aanname, dus controleer hem:
 | Z / X | ARC1 / ARC2 (WLED-knop 1 / 2) | virtuele WLED-knop, kort/lang/dubbel zoals WLED |
 | 1 / 2 | TOP1 / TOP2 (WLED-knop 3 / 4) | idem |
 | P | PWR_SW | WLED aan/uit |
-| spatie | COB-stroboscoop (op STERNUM) | COB-flitsen in 3D + FLASH_SYNC hoog zolang ingedrukt; knop *aan* = COB continu aan (test, zonder FLASH_SYNC) |
+| E | COB-stroboscoop (op STERNUM) | COB-flitsen in 3D + FLASH_SYNC hoog zolang ingedrukt; knop *aan* = COB continu aan (test, zonder FLASH_SYNC) |
+
+Menu: **H** of ✕ verbergt het paneel (☰ haalt het terug), ▾ laat alleen de AED-bediening staan,
+en elke sectie klapt in via de titel. Die keuzes en de vinkjes (demo, doorzichtig, gloed) worden
+in de browser onthouden.
 
 Voor de ladders herkent de firmware zelf kort/lang/dubbel; houd de toets dus net zo lang
 in als de echte knop. De knoppen *kort*, *lang* en *2x* spelen een vast patroon af.
@@ -220,5 +224,5 @@ Een gesimuleerde waarde vervalt na 15 s, zodat een vergeten "loslaten" geen blij
 - Ledaantallen per uitgang (64 / 49 / 25 / 25) en de matrixoriëntatie (start linksboven,
   horizontaal serpentine) zijn aangenomen; pas `PIXEL_COUNTS` of de 2D-instellingen aan.
 - De hoofdband (72 LEDs in het 3D-model) zit niet in de AED-indeling.
-- De stroboscoop wordt in hardware getriggerd; in de simulator zit die op de spatiebalk.
+- De stroboscoop wordt in hardware getriggerd; in de simulator zit die op toets E.
 - Presets 10–24 zijn eenvoudige standaardeffecten om de knoppen te testen; vervang ze door de echte looks.

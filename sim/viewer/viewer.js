@@ -157,7 +157,7 @@ async function loadScene() {
     $('sceneinfo').appendChild(details);
   }
 
-  $('zup').checked = (data.up || 'z') === 'z';
+  sceneZUp = (data.up || 'z') === 'z';
   applyUp();
   frameCamera();
 }
@@ -177,8 +177,9 @@ function placeLeds() {
   ledMesh.computeBoundingSphere();
 }
 
+let sceneZUp = true;
 function applyUp() {
-  world.rotation.set($('zup').checked ? -Math.PI / 2 : 0, 0, 0);
+  world.rotation.set(sceneZUp ? -Math.PI / 2 : 0, 0, 0);
   world.updateMatrixWorld(true);
 }
 
@@ -399,8 +400,9 @@ function holdLight(idx, on) {
   if (on === heldLights.has(idx)) return;
   if (on) heldLights.add(idx); else heldLights.delete(idx);
   // The real strobe drives FLASH_SYNC (GPIO39) high while it flashes; mirror that into the ladder usermod.
-  if (data.lights?.[idx]?.mode === 'strobe' && wsOpen()) {
-    ws.send(JSON.stringify({ DrLoveLadder: { sim: { flash: on ? 1 : 0 } } }));
+  if (data.lights?.[idx]?.mode === 'strobe') {
+    aed.strobeBtn?.classList.toggle('held', on);
+    if (wsOpen()) ws.send(JSON.stringify({ DrLoveLadder: { sim: { flash: on ? 1 : 0 } } }));
   }
   triggerMeshes.filter(m => m.userData.trigger === idx).forEach(m => {
     m.position.set(0, 0, on ? -2 : 0);
@@ -555,7 +557,33 @@ $('xray').onchange = (e) => {
   });
   placeLeds();
 };
-$('zup').onchange = () => { applyUp(); frameCamera(); };
+
+// ------------------------------------------------------------------ menu: hide / compact / sections, remembered in localStorage
+const UI_KEY = 'drlove.ui';
+const ui = (() => { try { return JSON.parse(localStorage.getItem(UI_KEY)) || {}; } catch { return {}; } })();
+ui.open ??= {}; ui.checks ??= {};
+const saveUi = () => localStorage.setItem(UI_KEY, JSON.stringify(ui));
+
+function applyPanel() {
+  $('panel').classList.toggle('hidden', !!ui.hidden);
+  $('showpanel').classList.toggle('visible', !!ui.hidden);
+  $('panel').classList.toggle('compact', !!ui.compact);
+  $('compact').textContent = ui.compact ? '▸' : '▾';
+  $('compact').title = ui.compact ? 'Alle opties tonen' : 'Alleen AED-bediening tonen';
+}
+function togglePanel() { ui.hidden = !ui.hidden; saveUi(); applyPanel(); }
+$('hidepanel').onclick = togglePanel;
+$('showpanel').onclick = togglePanel;
+$('compact').onclick = () => { ui.compact = !ui.compact; saveUi(); applyPanel(); };
+document.querySelectorAll('#panel > details').forEach(d => {
+  if (d.id in ui.open) d.open = ui.open[d.id];
+  d.addEventListener('toggle', () => { ui.open[d.id] = d.open; saveUi(); });
+});
+for (const id of ['demo', 'xray', 'bloom']) {
+  if (id in ui.checks) $(id).checked = ui.checks[id];
+  $(id).addEventListener('change', () => { ui.checks[id] = $(id).checked; saveUi(); });
+}
+applyPanel();
 
 // ------------------------------------------------------------------ main loop
 const tmp = new THREE.Color();
@@ -582,7 +610,10 @@ function animate(t) {
 const savedHost = params.get('wled') || localStorage.getItem('drlove.wled');
 $('ip').value = savedHost || 'drlove.local';
 loadScene()
-  .then(() => { if (params.get('wled')) connect(); })
+  .then(() => {
+    if ($('xray').checked) $('xray').dispatchEvent(new Event('change'));
+    if (params.get('wled')) connect();
+  })
   .catch((e) => { $('sceneinfo').innerHTML = `<span style="color:#f77">Scene laden mislukt: ${e.message}</span>`; });
 requestAnimationFrame(animate);
 
@@ -609,7 +640,7 @@ const aed = { on: null, ladderHeld: [0, 0], ladderTimers: [], keyDown: new Map()
 function aedRow(label, key, extra) {
   const row = document.createElement('div');
   row.className = 'btnrow';
-  row.innerHTML = `<span>${key ? `<kbd>${key === ' ' ? 'spatie' : key.toUpperCase()}</kbd> ` : ''}${label}</span>`;
+  row.innerHTML = `<span>${key ? `<kbd>${key.toUpperCase()}</kbd> ` : ''}${label}</span>`;
   extra.forEach(e => row.appendChild(e));
   $('aed').appendChild(row);
   return row;
@@ -720,7 +751,7 @@ function addStrobeRow(si) {
     if (on) steadyLights.add(si); else steadyLights.delete(si);
     test.textContent = on ? 'uit' : 'aan';
   });
-  aedRow('STERNUM COB-strobo', ' ', [aed.strobeBtn, test]);
+  aedRow('STERNUM COB-strobo', 'e', [aed.strobeBtn, test]);
 }
 
 function setAedStatus(html, cls = '') {
@@ -757,11 +788,12 @@ addEventListener('keydown', (e) => {
   if (l) ladderHold(l, true);
   else if (w) wledDown(w);
   else if (k === 'p') togglePower();
-  else if (k === ' ' && strobeIndex() >= 0) holdLight(strobeIndex(), true);
+  else if (k === 'e' && strobeIndex() >= 0) holdLight(strobeIndex(), true);
+  else if (k === 'h') { togglePanel(); return; }
   else return;
   aed.keyDown.set(k, true);
   e.preventDefault();
-  // otherwise Space would also "click" whatever panel button last had focus (e.g. Verbind/Stop)
+  // keep focus off panel buttons so a later Space/Enter doesn't trigger e.g. Verbind/Stop
   if (document.activeElement instanceof HTMLButtonElement) document.activeElement.blur();
 });
 addEventListener('keyup', (e) => {
@@ -771,7 +803,7 @@ addEventListener('keyup', (e) => {
   const w = WLED_KEYS.find(x => x.key === k);
   if (l) ladderHold(l, false);
   else if (w) wledUp(w);
-  else if (k === ' ') holdLight(strobeIndex(), false);
+  else if (k === 'e') holdLight(strobeIndex(), false);
   e.preventDefault();
 });
 // Releasing everything when the tab loses focus avoids a stuck pad (the firmware would flag a fault after 5 s).

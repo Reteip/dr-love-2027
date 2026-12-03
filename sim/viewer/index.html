@@ -7,8 +7,18 @@
   <style>
     html, body { margin: 0; height: 100%; background: #0b0b10; color: #ddd; font: 13px system-ui, sans-serif; overflow: hidden; }
     #panel { position: absolute; z-index: 1; top: 10px; left: 10px; width: 270px; max-width: calc(100vw - 44px); max-height: calc(100vh - 44px); overflow-y: auto; background: rgba(20,20,28,.88); border-radius: 10px; padding: 12px; box-shadow: 0 4px 20px #0008; }
-    #panel h1 { font-size: 15px; margin: 0 0 8px; color: #ff4f8b; }
-    #panel section { margin-top: 10px; border-top: 1px solid #333; padding-top: 8px; }
+    #panel h1 { font-size: 15px; margin: 0; color: #ff4f8b; flex: 1; }
+    #panelhead { display: flex; align-items: center; gap: 4px; margin-bottom: 8px; }
+    #panelhead button { padding: 1px 7px; }
+    #panel details { margin-top: 8px; border-top: 1px solid #333; padding-top: 6px; }
+    #panel summary { cursor: pointer; font-weight: 600; color: #ccc; user-select: none; }
+    #panel summary small { font-weight: 400; }
+    #panel details[open] > summary { margin-bottom: 4px; }
+    #panel.hidden { display: none; }
+    #panel.compact > details:not(#sec-aed) { display: none; }
+    #panel.compact #sec-aed { border-top: 0; margin-top: 0; padding-top: 0; }
+    #showpanel { position: absolute; z-index: 1; top: 10px; left: 10px; display: none; font-size: 15px; padding: 3px 9px; background: rgba(20,20,28,.88); }
+    #showpanel.visible { display: block; }
     #panel label { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
     input[type=text] { width: 100%; box-sizing: border-box; background: #111; color: #eee; border: 1px solid #444; border-radius: 5px; padding: 5px; }
     button { background: #2a2a38; color: #eee; border: 1px solid #444; border-radius: 5px; padding: 4px 8px; cursor: pointer; }
@@ -35,30 +45,39 @@
   </script>
 </head>
 <body>
+  <button id="showpanel" title="Menu tonen (H)">☰</button>
   <div id="panel">
-    <h1>Dr Love 2027 – simulator</h1>
-    <div id="sceneinfo"><small>scene laden…</small></div>
-    <section>
+    <div id="panelhead">
+      <h1>Dr Love 2027 – simulator</h1>
+      <button id="compact" title="Alleen AED-bediening tonen">▾</button>
+      <button id="hidepanel" title="Menu verbergen (H)">✕</button>
+    </div>
+    <details id="sec-scene" open>
+      <summary>Scène</summary>
+      <div id="sceneinfo"><small>scene laden…</small></div>
+    </details>
+    <details id="sec-wled" open>
+      <summary>Verbinding</summary>
       <div class="row">
         <input id="ip" type="text" placeholder="drlove.local of 4.3.2.1">
         <button id="connect" class="primary">Verbind</button>
       </div>
       <div id="status">niet verbonden – demo-animatie</div>
-    </section>
-    <section>
+    </details>
+    <details id="sec-view" open>
+      <summary>Weergave</summary>
       <label><input type="checkbox" id="demo" checked> demo-animatie als WLED niet verbonden is</label>
       <label><input type="checkbox" id="xray"> onderdelen doorzichtig</label>
       <label><input type="checkbox" id="bloom" checked> gloed</label>
-      <label><input type="checkbox" id="zup"> Z is omhoog</label>
-      <small>Dubbelklik op het model om daar in te zoomen.</small>
-    </section>
-    <section>
-      <b>AED-bediening</b> <small>(ingedrukt houden of toets; of klik en houd de knoppen in 3D)</small>
+      <small>Dubbelklik op het model om daar in te zoomen. <kbd>H</kbd> verbergt het menu.</small>
+    </details>
+    <details id="sec-aed" open>
+      <summary>AED-bediening <small>(houd ingedrukt, toets of klik in 3D)</small></summary>
       <div id="aed"></div>
       <div id="aedstatus"><small>verbind met WLED voor ladder/flitssync</small></div>
-    </section>
+    </details>
   </div>
   <div id="hover"></div>
-  <script type="module" src="viewer.js?v=25"></script>
+  <script type="module" src="viewer.js?v=27"></script>
 </body>
 </html>
