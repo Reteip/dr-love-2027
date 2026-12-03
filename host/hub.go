@@ -255,7 +255,7 @@ func (h *hub) runLive(ctx context.Context) {
 				break
 			}
 			if typ == websocket.MessageBinary {
-				h.broadcast(h.live, outMsg{websocket.MessageBinary, data})
+				h.broadcastLatest(h.live, outMsg{websocket.MessageBinary, data})
 			}
 		}
 		stop()
@@ -282,18 +282,39 @@ func (h *hub) broadcast(set map[*client]struct{}, m outMsg) {
 	}
 }
 
+// broadcastLatest is for LED frames: a slow visitor drops the oldest queued frame, so the view never lags behind.
+func (h *hub) broadcastLatest(set map[*client]struct{}, m outMsg) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for c := range set {
+		select {
+		case c.send <- m:
+			continue
+		default:
+		}
+		select {
+		case <-c.send:
+		default:
+		}
+		select {
+		case c.send <- m:
+		default:
+		}
+	}
+}
+
 func notice(text string) []byte {
 	b, _ := json.Marshal(map[string]string{"hostNotice": text})
 	return b
 }
 
-func (h *hub) addClient(set map[*client]struct{}) *client {
+func (h *hub) addClient(set map[*client]struct{}, queue int) *client {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if len(set) >= h.cfg.maxClients {
 		return nil
 	}
-	c := &client{id: h.nextID.Add(1), send: make(chan outMsg, 32), bucket: newBucket(h.cfg.rate, h.cfg.burst)}
+	c := &client{id: h.nextID.Add(1), send: make(chan outMsg, queue), bucket: newBucket(h.cfg.rate, h.cfg.burst)}
 	set[c] = struct{}{}
 	return c
 }
@@ -311,7 +332,7 @@ func (h *hub) serveWS(w http.ResponseWriter, r *http.Request) {
 	}
 	defer conn.CloseNow()
 	conn.SetReadLimit(1024)
-	c := h.addClient(h.clients)
+	c := h.addClient(h.clients, 32)
 	if c == nil {
 		conn.Close(websocket.StatusTryAgainLater, "te veel bezoekers")
 		return
@@ -376,7 +397,7 @@ func (h *hub) serveLive(w http.ResponseWriter, r *http.Request) {
 	}
 	defer conn.CloseNow()
 	conn.SetReadLimit(1024)
-	c := h.addClient(h.live)
+	c := h.addClient(h.live, 2)
 	if c == nil {
 		conn.Close(websocket.StatusTryAgainLater, "te veel bezoekers")
 		return

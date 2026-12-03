@@ -234,3 +234,17 @@ func TestEndToEnd(t *testing.T) {
 		}
 	}
 }
+
+func TestBroadcastLatestDropsOldestFrame(t *testing.T) {
+	h := newHub(hubConfig{maxClients: 10})
+	c := h.addClient(h.live, 2)
+	for i := byte(1); i <= 5; i++ {
+		h.broadcastLatest(h.live, outMsg{websocket.MessageBinary, []byte{i}})
+	}
+	if len(c.send) != 2 {
+		t.Fatalf("queue = %d, want 2", len(c.send))
+	}
+	if a, b := (<-c.send).data[0], (<-c.send).data[0]; a != 4 || b != 5 {
+		t.Fatalf("got frames %d,%d, want 4,5", a, b)
+	}
+}

@@ -202,7 +202,7 @@ Die koppeling is een aanname, dus controleer hem:
 
 Menu: **H** of ✕ verbergt het paneel (☰ haalt het terug), ▾ laat alleen de AED-bediening staan,
 en elke sectie klapt in via de titel. Die keuzes en de vinkjes (demo, doorzichtig, gloed) worden
-in de browser onthouden.
+in de browser onthouden. Op een telefoon start het paneel verborgen (☰), tot je zelf iets kiest.
 
 Voor de ladders herkent de firmware zelf kort/lang/dubbel; houd de toets dus net zo lang
 in als de echte knop. De knoppen *kort*, *lang* en *2x* spelen een vast patroon af.

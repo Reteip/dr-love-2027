@@ -564,6 +564,8 @@ $('xray').onchange = (e) => {
 const UI_KEY = 'drlove.ui';
 const ui = (() => { try { return JSON.parse(localStorage.getItem(UI_KEY)) || {}; } catch { return {}; } })();
 ui.open ??= {}; ui.checks ??= {};
+// Phones start with the menu folded away; once someone chooses, that choice is remembered.
+ui.hidden ??= matchMedia('(max-width: 700px), (pointer: coarse) and (max-width: 1024px)').matches;
 const saveUi = () => localStorage.setItem(UI_KEY, JSON.stringify(ui));
 
 function applyPanel() {

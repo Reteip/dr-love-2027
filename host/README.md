@@ -22,6 +22,9 @@ bezoeker ──https──▶ Cloudflare ──tunnel──▶ Synology (Docker)
   opslaan, OTA-updates en de WLED-webpagina's zijn niet bereikbaar.
 - De server houdt **één verbinding** met WLED open en verdeelt de status en de LED-kleuren over alle bezoekers. WLED
   zelf kan maar een paar websocket-clients aan. De LED-feed loopt alleen als er iemand kijkt.
+- **Meer kijkers belasten de ESP niet**: die levert altijd één stroom (163 leds × 25 frames/s). Per kijker kost het
+  de NAS ongeveer 12 kB/s upload, dus 100 kijkers ≈ 10 Mbit/s. Op een trage verbinding slaat de server oude frames
+  over, zodat het beeld niet achterloopt.
 - **Iedereen tegelijk, met een limiet:** per bezoeker standaard 6 drukken per seconde (piek 12), en alle bezoekers
   samen maximaal 25 per seconde naar het kostuum. Wie te snel gaat, ziet "Rustig aan".
 - **Ladders zoals in de hardware:** drukken twee mensen op dezelfde pad, dan wint de laagste knop (laagste spanning).
