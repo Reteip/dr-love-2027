@@ -1,10 +1,12 @@
 # Docker-image van de Dr Love host naar ghcr.io/reteip/dr-love-2027-host (amd64 + arm64).
-# Tag v* (release) -> :v1.2.3 en :latest. Handmatig starten -> :edge (om te testen vóór een release).
+# Tag v* (release) -> :v1.2.3 en :latest. Push naar main (host/sim gewijzigd) of handmatig -> :edge.
 name: Host image
 
 on:
   push:
     tags: ['v*']
+    branches: [main]
+    paths: ['host/**', 'sim/**', '.github/workflows/host-image.yml']
   workflow_dispatch:
 
 permissions:

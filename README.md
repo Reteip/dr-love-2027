@@ -60,6 +60,7 @@ en de losse firmware-images:
 git tag v1.0.0 && git push origin v1.0.0
 ```
 
-Dezelfde tag publiceert ook de host-image `ghcr.io/reteip/dr-love-2027-host:<versie>` en `:latest`.
+Dezelfde tag publiceert ook de host-image `ghcr.io/reteip/dr-love-2027-host:<versie>` en `:latest`; elke push naar
+`main` die `host/` of `sim/` wijzigt, ververst `:edge`.
 
 WLED valt onder de EUPL-1.2-licentie; de broncode staat via de submodule in deze repo.

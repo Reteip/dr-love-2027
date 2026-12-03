@@ -9,8 +9,8 @@ frame), plus de status (aan/uit, preset, laatste ladderactie).
 
 ```
 bezoeker ──https──▶ Cloudflare ──tunnel──▶ Synology (Docker)
-                                            ├─ cloudflared
-                                            └─ drlove-host ──ws──▶ WLED (kostuum, thuiswifi)
+                                            ├─ cloudflared (je bestaande container)
+                                            └─ drlove-host :8027 ──ws──▶ WLED (kostuum, thuiswifi)
 ```
 
 ## Wat de server doet
@@ -33,22 +33,22 @@ bezoeker ──https──▶ Cloudflare ──tunnel──▶ Synology (Docker)
 1. **Kostuum op de thuiswifi.** Ga in WLED naar *Config → WiFi Setup*, vul je wifi in en geef het kostuum in je
    router een vast IP-adres (DHCP-reservering). Zonder thuisnetwerk, bijvoorbeeld tijdens carnaval, opent WLED
    gewoon weer zijn eigen access point `DrLove-AED`.
-2. **Cloudflare Tunnel aanmaken.** Ga in het Cloudflare-dashboard naar *Zero Trust → Networks → Tunnels → Create
-   tunnel*, kies *Cloudflared* en geef de tunnel een naam. Kopieer het **token** uit het Docker-commando. Voeg bij
-   *Public hostname* bijvoorbeeld `drlove.jouwsite.nl` toe, met service `HTTP` → `drlove:8080`.
-3. **Project in Container Manager.** Maak een map, bijvoorbeeld `/docker/drlove`, en zet daarin
+2. **Project in Container Manager.** Maak een map, bijvoorbeeld `/docker/drlove`, en zet daarin
    [docker-compose.yml](docker-compose.yml) en een `.env` op basis van [.env.example](.env.example). Vul in:
-   `DRLOVE_PASSWORD`, `WLED_HOST` (het vaste IP) en `TUNNEL_TOKEN`. Kies daarna in Container Manager *Project →
-   Maken*, selecteer die map en start het project.
-4. Testen in je eigen netwerk kan via `http://<nas-ip>:8027`. Van buitenaf ga je naar `https://drlove.jouwsite.nl`.
+   `DRLOVE_PASSWORD` en `WLED_HOST` (het vaste IP). Kies daarna in Container Manager *Project → Maken*, selecteer die
+   map en start het project. Test in je eigen netwerk via `http://<nas-ip>:8027`.
+3. **Hostnaam in je bestaande tunnel.** Ga in Cloudflare naar *Zero Trust → Networks → Tunnels → je tunnel → Public
+   hostname → Add*. Kies bijvoorbeeld `drlove.jouwsite.nl`, met service `HTTP` → `<nas-ip>:8027`. Draait je
+   cloudflared-container in hetzelfde Docker-netwerk als `drlove-host`, dan kan ook `drlove-host:8080`.
+   Van buitenaf ga je daarna naar `https://drlove.jouwsite.nl`.
 
 De image `ghcr.io/reteip/dr-love-2027-host` wordt gebouwd voor amd64 en arm64. Bijwerken doe je in Container
 Manager met *Project → Actie → Bouwen* (of `docker compose pull && docker compose up -d`):
 
 | Tag | Wanneer |
 |---|---|
-| `latest`, `v1.2.3` | bij elke release (tag `v*`) |
-| `edge` | als je de workflow *Host image* handmatig start in GitHub Actions; om te testen vóór een release |
+| `latest`, `v1.2.3` | bij elke release (tag `v*`); zet `DRLOVE_TAG` in `.env` |
+| `edge` (standaard) | bij elke push naar `main` die `host/` of `sim/` wijzigt; de nieuwste stand |
 
 > Iedereen met het wachtwoord kan het kostuum ook uitzetten (`on`). Het wachtwoord wijzigen in `.env` en het project
 > herstarten logt iedereen uit.

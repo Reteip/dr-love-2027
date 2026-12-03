@@ -1,8 +1,9 @@
 # Dr Love host op de Synology (Container Manager → Project → "Maken" → deze map met dit bestand).
 # Zet de waarden in een .env-bestand naast dit bestand (zie .env.example); dat bestand nooit committen.
+# Je bestaande cloudflared-container stuurt het verkeer door naar deze container (zie README).
 services:
   drlove:
-    image: ghcr.io/reteip/dr-love-2027-host:${DRLOVE_TAG:-latest}
+    image: ghcr.io/reteip/dr-love-2027-host:${DRLOVE_TAG:-edge}
     container_name: drlove-host
     restart: unless-stopped
     environment:
@@ -15,14 +16,4 @@ services:
       MAX_HOLD_SEC: ${MAX_HOLD_SEC:-8}
       MAX_VISITORS: ${MAX_VISITORS:-100}
     ports:
-      - "${LAN_PORT:-8027}:8080"   # testen in je eigen netwerk: http://<nas>:8027
-
-  cloudflared:
-    image: cloudflare/cloudflared:latest
-    container_name: drlove-tunnel
-    restart: unless-stopped
-    command: tunnel --no-autoupdate run
-    environment:
-      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?zet TUNNEL_TOKEN in .env}
-    depends_on:
-      - drlove
+      - "${LAN_PORT:-8027}:8080"   # tunnel-doel http://<nas-ip>:8027, en testen in je eigen netwerk
