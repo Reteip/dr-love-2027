@@ -12,6 +12,31 @@ In de browser krijg je dan de **simulator** en een **firmware-installer** (Chrom
 Online laten spelen met het echte kostuum (Docker op de NAS, achter een Cloudflare Tunnel en een wachtwoord):
 zie [`host/README.md`](host/README.md).
 
+## WLED-backups
+
+Maak handmatig een backup van de WLED-configuratie en presets:
+
+```sh
+python3 tools/wled_backup.py --url 'http://<WLED-IP>'
+```
+
+Vervang `<WLED-IP>` door het vaste IP-adres van de controller. Op macOS installeert dit een wekelijkse backup op zondag om 04:10:
+
+```sh
+python3 tools/install_wled_backup_schedule.py --url 'http://<WLED-IP>'
+```
+
+Backups staan privé in `~/Library/Application Support/DrLove/WLEDBackups`; ze bevatten mogelijk wifi-instellingen.
+De schedule verwijderen (bestaande backups blijven behouden):
+
+```sh
+python3 tools/install_wled_backup_schedule.py --remove
+```
+
+WLED heeft ook `POST /json/cfg`, maar de eigen broncode noemt het formaat van `cfg.json` geen stabiele API.
+Gebruik voor losse instellingen daarom **Config → Usermods**; de backuptool gebruikt `/json/cfg` alleen om een
+lokale kopie te maken en toont de inhoud niet.
+
 ## Mappen
 
 | Map | Inhoud |
@@ -22,6 +47,7 @@ zie [`host/README.md`](host/README.md).
 | [`sim`](sim) | simulator (`viewer/`), scènes uit Fusion (`scenes/`), Fusion-exportscript en scènetool (`tools/`) |
 | [`release`](release) | launcher (Go) en het script dat de offline webbundel samenstelt |
 | [`host`](host) | Dr Love host: simulator online met wachtwoord, beveiligde proxy naar het echte kostuum (Docker) |
+| [`tools`](tools) | Lokale WLED-backup en macOS-weekplanning |
 
 ## Ontwikkelen
 

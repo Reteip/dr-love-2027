@@ -506,20 +506,29 @@ let heldTrigger = null, heldControl = null;
 renderer.domElement.addEventListener('pointerdown', (ev) => {
   const hit = pick(ev, [...triggerMeshes, ...controlMeshes]);
   if (!hit) return;
+  ev.preventDefault();
+  renderer.domElement.setPointerCapture(ev.pointerId);
   controls.enabled = false;
   const u = hit.object.userData;
   if (u.trigger !== undefined) { heldTrigger = u.trigger; holdLight(heldTrigger, true); return; }
   heldControl = u.control;
   controlEdge(heldControl.action, true);
-});
-addEventListener('pointerup', () => {
+}, true);
+function releasePointerControl() {
   if (heldTrigger !== null) holdLight(heldTrigger, false);
   if (heldControl) controlEdge(heldControl.action, false);
   if (heldTrigger !== null || heldControl) controls.enabled = true;
   heldTrigger = null;
   heldControl = null;
-});
+}
+addEventListener('pointerup', releasePointerControl);
+addEventListener('pointercancel', releasePointerControl);
 renderer.domElement.addEventListener('dblclick', (ev) => {
+  // A double press on a modeled control is an input, not a camera-focus gesture.
+  if (pick(ev, [...triggerMeshes, ...controlMeshes])) {
+    ev.preventDefault();
+    return;
+  }
   const hit = pick(ev, world.children.filter(o => o.isMesh));
   if (!hit) return;
   camera.position.add(hit.point.clone().sub(controls.target));
@@ -814,6 +823,7 @@ addEventListener('keyup', (e) => {
 });
 // Releasing everything when the tab loses focus avoids a stuck pad (the firmware would flag a fault after 5 s).
 addEventListener('blur', () => {
+  releasePointerControl();
   for (const k of [...aed.keyDown.keys()]) dispatchEvent(new KeyboardEvent('keyup', { key: k }));
   LADDER_KEYS.forEach(l => ladderHold(l, false));
 });
