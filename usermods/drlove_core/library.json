@@ -1,0 +1,8 @@
+{
+  "name": "wled-drlove_core",
+  "build": {
+    "libArchive": false,
+    "srcFilter": ["+<*>", "-<.pio/>", "-<test/>", "-<examples/>"]
+  },
+  "dependencies": {}
+}

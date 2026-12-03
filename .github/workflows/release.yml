@@ -1,0 +1,63 @@
+# Tag v* pushen (bv. `git tag v1.0.0 && git push --tags`) maakt een GitHub-release met
+# de launcher voor macOS en Windows (simulator + web-flasher, firmware ingebakken) en de losse firmware.
+# Handmatig starten (workflow_dispatch) bouwt dezelfde pakketten alleen als artifact.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  firmware:
+    uses: ./.github/workflows/firmware.yml
+
+  package:
+    needs: firmware
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: firmware
+          path: fw
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: release/launcher/go.mod
+      - name: Stage web bundle
+        run: python3 release/stage.py --version "${GITHUB_REF_NAME}" --firmware fw
+      - name: Build launchers
+        run: |
+          mkdir -p dist
+          build() { # goos goarch zipnaam binary
+            dir="dist/$3"; mkdir -p "$dir"
+            (cd release/launcher && CGO_ENABLED=0 GOOS=$1 GOARCH=$2 go build -trimpath -ldflags "-s -w" -o "../../$dir/$4" .)
+            cp release/LEESMIJ.txt "$dir/"
+            (cd dist && zip -qr "$3.zip" "$3")
+          }
+          build darwin arm64 DrLove-macOS-AppleSilicon DrLove
+          build darwin amd64 DrLove-macOS-Intel DrLove
+          build windows amd64 DrLove-Windows DrLove.exe
+          cp fw/factory/drlove_aed.factory.bin dist/
+          cp fw/release/*.bin dist/
+          ls -la dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: |
+            dist/*.zip
+            dist/*.bin
+      - name: Publish GitHub release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/*.zip dist/*.bin \
+            --title "Dr Love $GITHUB_REF_NAME" --generate-notes \
+            --notes-file release/RELEASE_NOTES.md

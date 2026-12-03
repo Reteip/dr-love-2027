@@ -1,0 +1,20 @@
+Dr Love 2027 - simulator en firmware-installer
+==============================================
+
+Starten
+  macOS:   dubbelklik op "DrLove". De eerste keer blokkeert macOS het programma omdat het
+           niet door Apple is ondertekend. Open dan Systeeminstellingen > Privacy en
+           beveiliging en klik bij "DrLove" op "Toch openen", of in Terminal:
+               xattr -dr com.apple.quarantine <map>/DrLove
+  Windows: dubbelklik op "DrLove.exe". Bij "Windows heeft uw pc beschermd" klik je op
+           "Meer informatie" > "Toch uitvoeren".
+
+Er opent een browservenster op http://127.0.0.1:8027 met:
+  - Simulator: het kostuum in 3D. Verbind je computer met de wifi van het kostuum
+    (DrLove-AED) en vul drlove.local in (lukt dat niet: 4.3.2.1) om de echte LEDs te volgen en de knoppen te bedienen.
+  - Firmware flashen: zet WLED + de Dr Love-usermods op de XIAO ESP32-S3 via USB.
+    Werkt in Chrome of Edge (niet in Safari/Firefox). Lukt het niet: houd BOOT (het
+    knopje "B" rechts naast de USB-C-poort) ingedrukt terwijl je de kabel insteekt.
+
+Alles zit in het programma zelf; er is geen internet nodig. Het venster (Terminal of
+opdrachtprompt) moet open blijven; sluit het om te stoppen.

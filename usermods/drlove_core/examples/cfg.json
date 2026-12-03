@@ -1,0 +1,230 @@
+{
+ "id": {
+  "name": "Dr Love AED",
+  "mdns": "drlove"
+ },
+ "nw": {
+  "ins": [
+   {
+    "ssid": "",
+    "pskl": 0
+   }
+  ]
+ },
+ "ap": {
+  "ssid": "DrLove-AED",
+  "psk": "verander-mij",
+  "chan": 1,
+  "hide": 0,
+  "behav": 2
+ },
+ "def": {
+  "ps": 1,
+  "on": true,
+  "bri": 128
+ },
+ "hw": {
+  "led": {
+   "total": 163,
+   "maxpwr": 2000,
+   "fps": 42,
+   "matrix": {
+    "mpc": 1,
+    "panels": [
+     {
+      "b": false,
+      "r": false,
+      "v": false,
+      "s": true,
+      "x": 0,
+      "y": 0,
+      "h": 8,
+      "w": 8
+     }
+    ]
+   },
+   "ins": [
+    {
+     "start": 0,
+     "len": 64,
+     "pin": [
+      44
+     ],
+     "type": 22,
+     "order": 0,
+     "rev": false,
+     "skip": 0,
+     "ledma": 55,
+     "maxpwr": 0
+    },
+    {
+     "start": 64,
+     "len": 49,
+     "pin": [
+      3
+     ],
+     "type": 22,
+     "order": 0,
+     "rev": false,
+     "skip": 0,
+     "ledma": 55,
+     "maxpwr": 0
+    },
+    {
+     "start": 113,
+     "len": 25,
+     "pin": [
+      4
+     ],
+     "type": 22,
+     "order": 0,
+     "rev": false,
+     "skip": 0,
+     "ledma": 55,
+     "maxpwr": 0
+    },
+    {
+     "start": 138,
+     "len": 25,
+     "pin": [
+      5
+     ],
+     "type": 22,
+     "order": 0,
+     "rev": false,
+     "skip": 0,
+     "ledma": 55,
+     "maxpwr": 0
+    }
+   ]
+  },
+  "btn": {
+   "pull": true,
+   "ins": [
+    {
+     "type": 4,
+     "pin": [
+      43
+     ],
+     "macros": [
+      0,
+      0,
+      0
+     ]
+    },
+    {
+     "type": 2,
+     "pin": [
+      6
+     ],
+     "macros": [
+      0,
+      0,
+      0
+     ]
+    },
+    {
+     "type": 2,
+     "pin": [
+      7
+     ],
+     "macros": [
+      0,
+      0,
+      0
+     ]
+    },
+    {
+     "type": 2,
+     "pin": [
+      8
+     ],
+     "macros": [
+      0,
+      0,
+      0
+     ]
+    },
+    {
+     "type": 2,
+     "pin": [
+      9
+     ],
+     "macros": [
+      0,
+      0,
+      0
+     ]
+    }
+   ],
+   "tt": 32,
+   "mqtt": false
+  },
+  "relay": {
+   "pin": 40,
+   "rev": true,
+   "odrain": false
+  }
+ },
+ "um": {
+  "DrLove": {
+   "enabled": true
+  },
+  "DrLove Ladder": {
+   "enabled": true,
+   "ignoreWhenOff": true,
+   "sampleMs": 10,
+   "samples": 5,
+   "debounceMs": 30,
+   "longMs": 600,
+   "doubleMs": 350,
+   "faultMs": 5000,
+   "sternum": {
+    "pin": 1,
+    "thresholds": [
+     800,
+     2400
+    ],
+    "k1": [
+     10,
+     11,
+     12
+    ],
+    "k2": [
+     13,
+     14,
+     15
+    ]
+   },
+   "apex": {
+    "pin": 2,
+    "thresholds": [
+     500,
+     1500,
+     2600
+    ],
+    "k1": [
+     16,
+     17,
+     18
+    ],
+    "k2": [
+     19,
+     20,
+     21
+    ],
+    "k3": [
+     22,
+     23,
+     24
+    ]
+   },
+   "flash": {
+    "enabled": true,
+    "pin": 39,
+    "preset": 30,
+    "releaseMs": 300
+   }
+  }
+ }
+}

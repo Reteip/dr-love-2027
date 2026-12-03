@@ -1,0 +1,45 @@
+# Herbruikbaar: bouwt de Dr Love-firmware (WLED-submodule + firmware/platformio_override.ini).
+name: Firmware
+
+on:
+  workflow_call:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: WLED/.nvmrc
+          cache: npm
+          cache-dependency-path: WLED/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: WLED/requirements.txt
+      - name: Install PlatformIO and WLED UI tooling
+        run: |
+          pip install -r WLED/requirements.txt
+          npm ci --prefix WLED
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-${{ runner.os }}-${{ hashFiles('WLED/platformio.ini', 'firmware/platformio_override.ini') }}
+      - name: Build drlove_aed (zonder waarschuwingen in de usermod)
+        shell: bash
+        run: |
+          set -o pipefail
+          cp firmware/platformio_override.ini WLED/platformio_override.ini
+          cd WLED && pio run -e drlove_aed 2>&1 | tee build.log
+          if grep -E "drlove_core.*warning:" build.log; then echo "::error::waarschuwingen in de usermod"; exit 1; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware
+          path: |
+            WLED/build_output/factory/*.bin
+            WLED/build_output/release/*.bin
+          if-no-files-found: error

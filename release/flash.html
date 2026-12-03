@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dr Love – firmware flashen</title>
+  <script type="module" src="../vendor/esp-web-tools/install-button.js"></script>
+  <style>
+    body { font: 16px/1.5 system-ui, sans-serif; background: #14080c; color: #f3e6ea; margin: 0; }
+    main { max-width: 720px; margin: 0 auto; padding: 24px; }
+    h1 { color: #ff4d6d; margin-bottom: 0; }
+    a { color: #ff8fa3; }
+    section { background: #2a1219; border: 1px solid #4a2230; border-radius: 12px; padding: 4px 20px 16px; margin: 16px 0; }
+    h2 { color: #ff8fa3; }
+    button { font: inherit; padding: 10px 18px; border-radius: 8px; border: 0; background: #ff4d6d; color: #fff; cursor: pointer; }
+    .small, small { font-size: .9em; color: #b8a0a8; }
+    ol li { margin: 4px 0; }
+    figure { margin: 16px 0; text-align: center; } figure img { max-width: 100%; background: #0d0508; border-radius: 12px; }
+    figcaption { font-size: .9em; color: #b8a0a8; margin-top: 6px; }
+    code { background: #3a1a24; padding: 1px 4px; border-radius: 4px; }
+  </style>
+</head>
+<body>
+  <main>
+    <a href="../">← terug</a>
+    <h1>Firmware flashen</h1>
+    <small>WLED 16.0.1 + Dr Love-usermods · versie {{VERSION}}</small>
+    <ol>
+      <li>Gebruik <b>Chrome</b> of <b>Edge</b> (Safari en Firefox kunnen niet bij USB-poorten).</li>
+      <li>Sluit de XIAO ESP32-S3 met een USB-C-<i>data</i>kabel aan en sluit andere programma's die de poort gebruiken
+        (seriële monitor, PlatformIO).</li>
+      <li>Klik op de knop van de juiste build en kies de poort (<code>usbmodem…</code> op Mac, <code>COMx</code> op Windows).</li>
+      <li>Kies bij een nieuw bordje <b>erase</b>; dat wist ook instellingen en presets. Zonder erase blijven ze meestal staan.</li>
+      <li>Geen poort te zien of blijft hij hangen? Houd <b>BOOT</b> ingedrukt, steek de USB-kabel erin, laat BOOT los en probeer opnieuw.
+        Druk na het flashen kort op <b>RESET</b>.</li>
+    </ol>
+    <figure>
+      <img src="xiao-boot.svg" alt="XIAO ESP32-S3 van boven met de USB-C naar boven: BOOT (B) is het knopje rechts naast de USB-C, RESET (R) links">
+      <figcaption>Van boven, USB-C naar boven: <b>BOOT</b> is het kleine knopje <b>B</b> rechts naast de USB-C-poort
+        (naast de 5V-pin), <b>RESET</b> is <b>R</b> links (naast D0). De knopjes zijn klein: gebruik een vingernagel of tandenstoker.</figcaption>
+    </figure>
+    {{FIRMWARES}}
+    <p class="small">Na een erase start WLED een eigen access point. Verbind daarmee en open <code>http://drlove.local</code> (of <code>http://4.3.2.1</code>)
+      om wifi, LED-uitgangen en knoppen in te stellen; een voorbeeld staat in
+      <code>usermods/drlove_core/examples/cfg.json</code> in de repo.</p>
+  </main>
+</body>
+</html>

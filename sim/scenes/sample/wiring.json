@@ -1,0 +1,50 @@
+{
+  "_help": "Order of 'strips' inside an output = order on the data line. Outputs follow each other in WLED (bus 0, bus 1, ...). 'reverse' flips a strip, 'count' overrides the LED count, 'buttons' maps Fusion button names to WLED button indices.",
+  "outputs": [
+    {
+      "pin": 1,
+      "strips": [
+        {
+          "name": "Bak_rondom",
+          "parts": [
+            "LED_WS2813_60_Bak_rondom"
+          ],
+          "reverse": false
+        },
+        {
+          "name": "Schouder_rechts",
+          "parts": [
+            "LED_WS2813_144_Schouder_rechts"
+          ],
+          "reverse": false
+        },
+        {
+          "name": "Schouder_links",
+          "parts": [
+            "LED_WS2813_144_Schouder_links"
+          ],
+          "reverse": false
+        },
+        {
+          "name": "Hoofd",
+          "parts": [
+            "LED_WS2813_144_Hoofd_rechts",
+            "LED_WS2813_144_Hoofd_midden",
+            "LED_WS2813_144_Hoofd_links"
+          ],
+          "reverse": false
+        },
+        {
+          "name": "Front",
+          "matrix": "LED_WS2812B_8x8_Front",
+          "order": "index",
+          "reverse": false
+        }
+      ]
+    }
+  ],
+  "buttons": {
+    "BTN_Links": 0,
+    "BTN_Rechts": 1
+  }
+}

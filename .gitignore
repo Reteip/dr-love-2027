@@ -1,0 +1,10 @@
+# build output
+.pio-drlove-native/
+release/launcher/web/
+dist/
+# python
+__pycache__/
+.pytest_cache/
+# lokaal
+.mcp.json
+.DS_Store

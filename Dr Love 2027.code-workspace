@@ -1,0 +1,13 @@
+{
+  "folders": [
+    { "name": "WLED (PlatformIO project)", "path": "WLED" },
+    { "name": "Dr Love usermods", "path": "usermods" }
+  ],
+  "settings": {
+    "platformio-ide.activeEnvironment": "drlove_aed",
+    "files.associations": { "*.ino": "cpp" }
+  },
+  "extensions": {
+    "recommendations": ["platformio.platformio-ide"]
+  }
+}

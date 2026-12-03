@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dr Love 2027 – LED simulator</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #0b0b10; color: #ddd; font: 13px system-ui, sans-serif; overflow: hidden; }
+    #panel { position: absolute; z-index: 1; top: 10px; left: 10px; width: 270px; max-width: calc(100vw - 44px); max-height: calc(100vh - 44px); overflow-y: auto; background: rgba(20,20,28,.88); border-radius: 10px; padding: 12px; box-shadow: 0 4px 20px #0008; }
+    #panel h1 { font-size: 15px; margin: 0 0 8px; color: #ff4f8b; }
+    #panel section { margin-top: 10px; border-top: 1px solid #333; padding-top: 8px; }
+    #panel label { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
+    input[type=text] { width: 100%; box-sizing: border-box; background: #111; color: #eee; border: 1px solid #444; border-radius: 5px; padding: 5px; }
+    button { background: #2a2a38; color: #eee; border: 1px solid #444; border-radius: 5px; padding: 4px 8px; cursor: pointer; }
+    button:hover { background: #3a3a50; }
+    button.primary { background: #c2185b; border-color: #e91e63; }
+    .row { display: flex; gap: 6px; align-items: center; }
+    .btnrow { display: flex; gap: 4px; align-items: center; margin: 3px 0; }
+    kbd { display: inline-block; min-width: 14px; text-align: center; background: #111; border: 1px solid #555; border-radius: 3px; padding: 0 3px; font: 11px ui-monospace, monospace; color: #fc6; }
+    button.held { background: #c2185b; border-color: #e91e63; }
+    #aedstatus { font-size: 12px; margin-top: 4px; }
+    #aed button { padding: 3px 5px; }
+    #aed .btnrow span { min-width: 0; }
+    .btnrow span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #status { margin-top: 6px; font-size: 12px; color: #aaa; }
+    #status.ok { color: #6f6; } #status.err { color: #f77; }
+    #hover { position: absolute; pointer-events: none; background: #000c; padding: 3px 6px; border-radius: 4px; display: none; font-size: 12px; }
+    small { color: #888; }
+  </style>
+  <script type="importmap">
+    { "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+    } }
+  </script>
+</head>
+<body>
+  <div id="panel">
+    <h1>Dr Love 2027 – simulator</h1>
+    <div id="sceneinfo"><small>scene laden…</small></div>
+    <section>
+      <div class="row">
+        <input id="ip" type="text" placeholder="drlove.local of 4.3.2.1">
+        <button id="connect" class="primary">Verbind</button>
+      </div>
+      <div id="status">niet verbonden – demo-animatie</div>
+    </section>
+    <section>
+      <label><input type="checkbox" id="demo" checked> demo-animatie als WLED niet verbonden is</label>
+      <label><input type="checkbox" id="xray"> onderdelen doorzichtig</label>
+      <label><input type="checkbox" id="bloom" checked> gloed</label>
+      <label><input type="checkbox" id="zup"> Z is omhoog</label>
+      <small>Dubbelklik op het model om daar in te zoomen.</small>
+    </section>
+    <section>
+      <b>AED-bediening</b> <small>(ingedrukt houden of toets; of klik en houd de knoppen in 3D)</small>
+      <div id="aed"></div>
+      <div id="aedstatus"><small>verbind met WLED voor ladder/flitssync</small></div>
+    </section>
+  </div>
+  <div id="hover"></div>
+  <script type="module" src="viewer.js?v=25"></script>
+</body>
+</html>
