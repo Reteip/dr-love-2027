@@ -1,8 +1,11 @@
 # Dr Love host: online spelen met het echte kostuum
 
 Bezoekers openen bijvoorbeeld `https://drlove.jouwsite.nl` en loggen in met één gedeeld wachtwoord. Daarna zien ze de
-simulator met de leds **live** van het echte kostuum, en kunnen ze de AED-bediening indrukken. De ladderknoppen, de
-strobe, de WLED-knoppen en aan/uit gaan dan echt naar de ESP.
+3D-simulator, die meekleurt met de leds van het echte kostuum, en kunnen ze de AED-bediening indrukken. De
+ladderknoppen, de strobe, de WLED-knoppen en aan/uit gaan dan echt naar de ESP.
+
+Er zit **geen webcam of video** in. De simulator krijgt alleen de LED-kleuren die WLED zelf doorgeeft (een paar kB per
+frame), plus de status (aan/uit, preset, laatste ladderactie).
 
 ```
 bezoeker ──https──▶ Cloudflare ──tunnel──▶ Synology (Docker)
@@ -17,8 +20,8 @@ bezoeker ──https──▶ Cloudflare ──tunnel──▶ Synology (Docker)
 - **Alleen AED-commando's** komen door: `DrLove.btn` 1–4 (kort/lang/dubbel), de ladder (STERNUM K1–K2, APEX K1–K3),
   de flitssync en `on`. Elk bericht wordt opnieuw opgebouwd uit gecontroleerde velden. Instellingen, presets
   opslaan, OTA-updates en de WLED-webpagina's zijn niet bereikbaar.
-- De server houdt **één verbinding** met WLED open en verdeelt de status en het live beeld over alle bezoekers. WLED
-  zelf kan maar een paar websocket-clients aan. De livefeed loopt alleen als er iemand kijkt.
+- De server houdt **één verbinding** met WLED open en verdeelt de status en de LED-kleuren over alle bezoekers. WLED
+  zelf kan maar een paar websocket-clients aan. De LED-feed loopt alleen als er iemand kijkt.
 - **Iedereen tegelijk, met een limiet:** per bezoeker standaard 6 drukken per seconde (piek 12), en alle bezoekers
   samen maximaal 25 per seconde naar het kostuum. Wie te snel gaat, ziet "Rustig aan".
 - **Ladders zoals in de hardware:** drukken twee mensen op dezelfde pad, dan wint de laagste knop (laagste spanning).

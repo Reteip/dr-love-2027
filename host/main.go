@@ -1,6 +1,6 @@
 // Dr Love host: puts the simulator online, connected to the real costume.
 //
-// Visitors log in with one shared password, see the LEDs live and press the AED controls.
+// Visitors log in with one shared password, see the LED colours (no camera) and press the AED controls.
 // Only the AED commands reach WLED (no settings, no updates), rate limited, through one
 // shared connection to the ESP. Runs in Docker next to cloudflared; see host/README.md.
 package main

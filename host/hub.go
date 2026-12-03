@@ -33,7 +33,7 @@ type outMsg struct {
 	data []byte
 }
 
-// hub keeps one connection to WLED's /ws (state, commands) and one to /drlove/live (LED frames)
+// hub keeps one connection to WLED's /ws (state, commands) and one to /drlove/live (LED colour frames, no video)
 // and fans them out to every visitor. WLED itself only accepts a handful of websocket clients.
 type hub struct {
 	cfg    hubConfig
