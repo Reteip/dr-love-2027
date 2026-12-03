@@ -30,6 +30,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: release/launcher/go.mod
+          cache: false  # geen externe Go-dependencies
       - name: Stage web bundle
         run: python3 release/stage.py --version "${GITHUB_REF_NAME}" --firmware fw
       - name: Build launchers
