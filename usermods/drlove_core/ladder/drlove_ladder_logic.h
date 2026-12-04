@@ -10,7 +10,8 @@ constexpr uint8_t LADDER_MAX_BUTTONS = 4;
 constexpr uint8_t LADDER_MAX_SAMPLES = 7;
 constexpr uint16_t LADDER_REST_MV = 3300;
 
-enum class LadderAction : uint8_t { None = 0, Short, Long, Double };
+// Press fires at once on the debounced press of the tap button, which has no short or double.
+enum class LadderAction : uint8_t { None = 0, Short, Long, Double, Press };
 
 const char* ladderActionName(LadderAction action);
 
@@ -46,6 +47,9 @@ class LadderButtons {
  public:
   void setTiming(const LadderTiming& t) { timing = t; }
   const LadderTiming& getTiming() const { return timing; }
+  // 1-based; 0 = none. This button sends Press on the flank plus Long, never Short or Double.
+  void setTapButton(uint8_t button) { tapButton = button; }
+  uint8_t getTapButton() const { return tapButton; }
   void reset();
 
   // Feed the classified reading (0 = rest); read resulting events with pop().
@@ -63,6 +67,7 @@ class LadderButtons {
   void cancelPress();
 
   LadderTiming timing;
+  uint8_t tapButton = 0;
   bool started = false;
   uint8_t candidate = 0;
   uint32_t candidateSince = 0;

@@ -15,6 +15,7 @@ const (
 	cmdButton          // {"DrLove":{"btn":1..4,"act":"short|long|double"}}
 	cmdLadder          // {"DrLoveLadder":{"sim":{"ch":0|1,"btn":0..n}}}
 	cmdFlash           // {"DrLoveLadder":{"sim":{"flash":0|1}}}
+	cmdHold            // {"DrLove":{"btn":1..4,"down":true|false}}: raw arcade button for the games
 	cmdPower           // {"on":true|false}
 	cmdControl         // Beheer panel: {"ps":n}, {"bri":n}, {"transition":n} or {"seg":{...}|[{id,...}]}
 )
@@ -24,7 +25,7 @@ type command struct {
 	btn  int    // WLED button or ladder button (0 = released)
 	ch   int    // ladder channel
 	act  string // short | long | double
-	on   bool   // power / flash
+	on   bool   // power / flash / held
 	raw  []byte // cmdControl: the rebuilt message
 }
 
@@ -42,8 +43,9 @@ func parseCommand(raw []byte) command {
 		LV     *bool `json:"lv"`
 		On     *bool `json:"on"`
 		DrLove *struct {
-			Btn *int   `json:"btn"`
-			Act string `json:"act"`
+			Btn  *int   `json:"btn"`
+			Act  string `json:"act"`
+			Down *bool  `json:"down"`
 		} `json:"DrLove"`
 		Ladder *struct {
 			Sim *struct {
@@ -70,6 +72,12 @@ func parseCommand(raw []byte) command {
 		if b == nil || *b < minWledButton || *b > maxWledButton {
 			return command{}
 		}
+		if m.DrLove.Down != nil {
+			if m.DrLove.Act != "" {
+				return command{}
+			}
+			return command{kind: cmdHold, btn: *b, on: *m.DrLove.Down}
+		}
 		switch m.DrLove.Act {
 		case "short", "long", "double":
 			return command{kind: cmdButton, btn: *b, act: m.DrLove.Act}
@@ -89,7 +97,7 @@ func parseCommand(raw []byte) command {
 
 // A release can only lower activity on the ESP, so it is never rate limited (a lost release would stick).
 func (c command) isRelease() bool {
-	return (c.kind == cmdLadder && c.btn == 0) || (c.kind == cmdFlash && !c.on)
+	return (c.kind == cmdLadder && c.btn == 0) || ((c.kind == cmdFlash || c.kind == cmdHold) && !c.on)
 }
 
 func (c command) wire() []byte {
@@ -100,6 +108,8 @@ func (c command) wire() []byte {
 		return ladderWire(c.ch, c.btn)
 	case cmdFlash:
 		return flashWire(c.on)
+	case cmdHold:
+		return holdWire(c.btn, c.on)
 	case cmdPower:
 		return []byte(fmt.Sprintf(`{"on":%t}`, c.on))
 	case cmdControl:
@@ -111,6 +121,10 @@ func (c command) wire() []byte {
 
 func ladderWire(ch, btn int) []byte {
 	return []byte(fmt.Sprintf(`{"DrLoveLadder":{"sim":{"ch":%d,"btn":%d}}}`, ch, btn))
+}
+
+func holdWire(btn int, down bool) []byte {
+	return []byte(fmt.Sprintf(`{"DrLove":{"btn":%d,"down":%t}}`, btn, down))
 }
 
 func flashWire(on bool) []byte {

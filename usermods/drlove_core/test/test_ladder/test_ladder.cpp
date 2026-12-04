@@ -269,6 +269,42 @@ void test_double_window_zero_fires_short_on_release() {
   assertSingle(line, 2, LadderAction::Short);
 }
 
+void test_tap_button_fires_press_on_flank_without_short_or_double() {
+  Line apex = armedLine(APEX, 3);
+  apex.ladder.setTapButton(3);
+  apex.press(3, 100);
+  TEST_ASSERT_EQUAL_UINT32(1, apex.events.size());
+  TEST_ASSERT_EQUAL_UINT32(130, apex.events[0].t);  // 100 ms rest + 30 ms debounce
+  apex.rest(150);
+  apex.press(3, 100);
+  apex.rest(1000);
+  TEST_ASSERT_EQUAL_UINT32(2, apex.events.size());
+  TEST_ASSERT_EQUAL_STRING("press", ladderActionName(apex.events[1].action));
+}
+
+void test_tap_button_long_press_still_fires_long() {
+  Line apex = armedLine(APEX, 3);
+  apex.ladder.setTapButton(3);
+  apex.press(3, 900);
+  apex.rest(500);
+  TEST_ASSERT_EQUAL_UINT32(2, apex.events.size());
+  TEST_ASSERT_EQUAL_STRING("press", ladderActionName(apex.events[0].action));
+  TEST_ASSERT_EQUAL_STRING("long", ladderActionName(apex.events[1].action));
+}
+
+void test_tap_flushes_pending_short_of_other_button() {
+  Line apex = armedLine(APEX, 3);
+  apex.ladder.setTapButton(3);
+  apex.press(1, 100);
+  apex.rest(100);
+  apex.press(3, 100);
+  apex.rest(1000);
+  TEST_ASSERT_EQUAL_UINT32(2, apex.events.size());
+  TEST_ASSERT_EQUAL_UINT8(1, apex.events[0].button);
+  TEST_ASSERT_EQUAL_STRING("short", ladderActionName(apex.events[0].action));
+  TEST_ASSERT_EQUAL_STRING("press", ladderActionName(apex.events[1].action));
+}
+
 void setUp() {}
 void tearDown() {}
 
@@ -293,5 +329,8 @@ int main() {
   RUN_TEST(test_line_shorted_at_boot_never_fires);
   RUN_TEST(test_held_k2_is_not_a_fault);
   RUN_TEST(test_double_window_zero_fires_short_on_release);
+  RUN_TEST(test_tap_button_fires_press_on_flank_without_short_or_double);
+  RUN_TEST(test_tap_button_long_press_still_fires_long);
+  RUN_TEST(test_tap_flushes_pending_short_of_other_button);
   return UNITY_END();
 }

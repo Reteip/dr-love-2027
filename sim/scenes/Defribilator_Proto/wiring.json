@@ -373,7 +373,7 @@
     {
       "name": "Knop_kop_wit",
       "component": "Defi_pad_links_STERNUM_spiegel:1+Drukknop_rechts_koopdeel(Mirror):1",
-      "label": "STERNUM K1",
+      "label": "S< (sternum, bij lichaam)",
       "action": {
         "ladder": [
           0,
@@ -384,7 +384,7 @@
     {
       "name": "Knop_kop_wit",
       "component": "Defi_pad_links_STERNUM_spiegel:1+Drukknop_rechts_koopdeel(Mirror):2",
-      "label": "STERNUM K2",
+      "label": "S> (sternum, van lichaam)",
       "action": {
         "ladder": [
           0,
@@ -395,7 +395,7 @@
     {
       "name": "Knop_kop_wit",
       "component": "Defi_pad_rechts_APEX:1+Drukknop_rechts_koopdeel:2",
-      "label": "APEX K1",
+      "label": "A< (apex, bij lichaam)",
       "action": {
         "ladder": [
           1,
@@ -406,7 +406,7 @@
     {
       "name": "Knop_kop_wit",
       "component": "Defi_pad_rechts_APEX:1+Drukknop_rechts_koopdeel:3",
-      "label": "APEX K2",
+      "label": "A> (apex, van lichaam)",
       "action": {
         "ladder": [
           1,
@@ -417,7 +417,7 @@
     {
       "name": "Knop_kop_wit",
       "component": "Defi_pad_rechts_APEX:1+Drukknop_rechts_koopdeel:4",
-      "label": "APEX K3",
+      "label": "AD (apex duim, tap-tempo)",
       "action": {
         "ladder": [
           1,
@@ -428,7 +428,7 @@
     {
       "name": "Knop24_rechts",
       "component": "Knop24_arcade_koopdeel:2",
-      "label": "ARC1 (arcade links)",
+      "label": "ARC1 (arcade links, spellen)",
       "action": {
         "wled": 1
       },
@@ -441,7 +441,7 @@
     {
       "name": "Knop24_rechts",
       "component": "Knop24_arcade_koopdeel:1",
-      "label": "ARC2 (arcade rechts)",
+      "label": "ARC2 (arcade rechts, spellen)",
       "action": {
         "wled": 2
       },

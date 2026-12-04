@@ -66,6 +66,15 @@ De gewone WLED-liveweergave en bediening blijven intact.
 
 Usermod **`drlove_ladder`** (`drlove_ladder.cpp`) leest de twee weerstandsladders
 (STERNUM 2 knoppen, APEX 3 knoppen) en volgt het FLASH_SYNC-signaal van de COB-stroboscoop.
+
+Knopnamen (config-sleutels blijven `k1..k3`):
+
+| Naam | Config | Plek |
+|---|---|---|
+| S< / S> | `sternum.k1` / `k2` | linkerpad, dicht bij / ver van het lichaam |
+| SD | `flash` | linkerpad, duim: COB-stroboscoop + flitssync |
+| A< / A> | `apex.k1` / `k2` | rechterpad, dicht bij / ver van het lichaam |
+| AD | `apex.k3` | rechterpad, duim: tap-tempo |
 De stroboscoop zelf blijft hardware (555); de firmware leest alleen GPIO39 en stuurt
 STRB_BLOCK via de gewone WLED-relaispin.
 
@@ -134,7 +143,7 @@ Bouwdefaults gelden alleen bij een lege configuratie. Bestaat er al een `cfg.jso
 2. **Config → Usermods → DrLove Ladder**: pinnen, drempels (mV), tijden (ms) en per knop
    drie preset-ID's `[kort, lang, dubbel]`; 0 = geen actie. Onder `flash`: aan/uit, pin,
    preset (30) en nalooptijd (300 ms). `ignoreWhenOff` negeert ladderacties als WLED uit staat.
-3. Presets 2–4 moeten bestaan voor de Dr Love-hartprogramma's. **STERNUM K1** gebruikt standaard:
+3. Presets 2–4 moeten bestaan voor de Dr Love-hartprogramma's. **S<** gebruikt standaard:
    kort = preset 2 (kloppend hart), lang = preset 3 (hart + ECG) en dubbel = preset 4 (flatline).
    Presets 10–24 en 30 zijn voorbeelden voor de overige ladderknoppen en flitssync; die kun je
    aanmaken of `examples/presets.json` uploaden via **Config → Security & Updates → Restore presets**.
@@ -179,7 +188,55 @@ en 30 ms debounce filteren pieken weg (getest met ±150 mV ruis).
   Een ladderactie tijdens het flitsen blijft na de flits staan (er wordt niets teruggezet). Staat WLED uit, dan
   gebeurt er niets (en houdt STRB_BLOCK de stroboscoop toch al tegen).
 - State voor JSON/MQTT:
-  `{"DrLoveLadder":{"last":{"pad":"APEX","btn":3,"act":"double","ps":24,"ignored":false,"n":7},"flash":false,"fault":[false,false],"mv":[3300,3300],"btn":[0,0]}}`.
+  `{"DrLoveLadder":{"last":{"pad":"APEX","btn":2,"name":"A>","act":"double","ps":21,"tap":false,"ignored":false,"n":7},"flash":false,"fault":[false,false],"mv":[3300,3300],"btn":[0,0]}}`.
+
+### Tap-tempo (AD)
+
+Tik met **AD** op de maat; vanaf de 2e tik volgt alles het getikte tempo (40–200 BPM, gemiddelde
+van de laatste 6 tikken; een pauze > 2 s of een sprong > 35 % begint opnieuw). AD **lang** of een andere preset zet het
+eigen tempo van de preset terug. De presets van `apex.k3` worden genegeerd zolang AD de tap-knop
+is (`tap: {"pad":"apex","btn":3}`; `btn` 0 = uit, dan werkt K3 weer als gewone knop).
+
+- **Dr Love-hart**: de hartslag zelf loopt op het getikte tempo.
+- **Effecten met een snelheidsschuif**: `sx` schaalt mee t.o.v. `refBpm` (120) zolang
+  `scaleSpeeds` aan staat, en gaat terug naar de preset-waarde zodra het tempo vervalt.
+- **Beat-puls**: presets in `pulse` (max. 16) knipperen bovendien op de maat. Aanzetten kan
+  per preset met het vinkje *beat-puls op tap-tempo* in Beheer of in **Usermods → DrLove**.
+
+```json
+{"DrLove":{"tap":true}}      // één tik, zoals AD
+{"DrLove":{"tap":"reset"}}   // terug naar het eigen tempo
+```
+
+State: `{"DrLove":{"tap":true,"bpm":96,"pulse":false}}`.
+
+### Spellen (ARC1 / ARC2)
+
+Usermod **DrLove Games** (`drlove_games.cpp`, logica in `games/`) gebruikt de twee arcadeknoppen
+(WLED-knop `arc1` = 1 en `arc2` = 2). Tijdens een spel tekent hij over het gedimde effect heen
+(`background`, 0–255): Front = cijfers en iconen, schouders = meters (ARC1 links, ARC2 rechts),
+hoofdband = rad/lading, bak-bovenrand = status. Het werkt ook met één speler.
+
+- **ARC1 lang** opent het menu; **ARC1 kort** bladert, **ARC1 lang** kiest.
+- Na afloop: ARC1 kort = opnieuw, ARC2 kort = menu, ARC2 lang = stoppen.
+- Een spel stopt ook bij een preset (andere knop), WLED uit, of als er 30 s (uitslag: 20 s) niets gebeurt.
+
+| Spel | Wat |
+|---|---|
+| Liefdesmeter | Houd vast (1 of 2 personen); 30–99 %, soms 100. Met z'n tweeën +10 |
+| Alcoholmeter | 3 s "blazen" (vasthouden); 0,0–3,5 ‰ |
+| Hartslag-match | Kijk 4 slagen, tik daarna 8 slagen mee; score = hoe dicht je bij het BPM zat |
+| Reactie | Druk zodra het groen wordt; te vroeg = de ander wint |
+| Sprint | 5 s zo vaak mogelijk drukken, ARC1 tegen ARC2 |
+| Defibrilleer | Laat los als de lading in de groene zone zit; raak = flits + preset 2, 3× mis = flatline |
+| Rad van liefde | Draait 4 s: kus, knuffel, shotje, dansje, selfie of hartje |
+
+```json
+{"DrLove":{"btn":1,"down":true}}   // ARC1 indrukken (virtueel, vervalt na 15 s); "down":false = loslaten
+{"DrLove":{"game":"stop"}}         // spel afbreken
+```
+
+State: `{"DrLove":{"game":{"st":"play","id":0,"name":"Liefdesmeter","score":0,"win":0,"wheel":0,"pts":[0,0],"bpm":0}}}`.
 
 ### Simulator
 
@@ -189,20 +246,20 @@ de knop zou indrukken. Een ingedrukte knop zakt 2 mm in en licht op, ook als je 
 toets of via het paneel indrukt. Welke CAD-knop bij welke functie hoort, staat in `controls` in
 `sim/scenes/Defribilator_Proto/wiring.json` (daarna `tools/drlove_scene.py build` draaien).
 Die koppeling is een aanname, dus controleer hem:
-- STERNUM K1/K2 zijn de twee binnenste witte knoppen van de linkerpad (K1 achter, K2 voor).
-  De buitenste knop, bij de duim, is de strobo.
-- APEX K1/K2 liggen op dezelfde plekken op de rechterpad, en K3 is daar de buitenste knop.
+- S< / S> zijn de twee binnenste witte knoppen van de linkerpad (S< achter, bij het lichaam).
+  De buitenste knop, bij de duim (SD), is de strobo.
+- A< / A> liggen op dezelfde plekken op de rechterpad, en AD is daar de knop bij de duim.
 - TOP1/TOP2 zijn de rode knoppen links en rechts.
 - De witte middenknop is PWR_SW.
 
 | Toets | Bediening | Wat de simulator stuurt |
 |---|---|---|
-| Q / W | STERNUM K1 / K2 | ladderniveau zolang ingedrukt |
-| A / S / D | APEX K1 / K2 / K3 | ladderniveau zolang ingedrukt |
-| Z / X | ARC1 / ARC2 (WLED-knop 1 / 2) | virtuele WLED-knop, kort/lang/dubbel zoals WLED |
+| Q / W | S< / S> | ladderniveau zolang ingedrukt |
+| A / S / D | A< / A> / AD (tap-tempo) | ladderniveau zolang ingedrukt |
+| Z / X | ARC1 / ARC2 (WLED-knop 1 / 2, spellen) | rauw ingedrukt/losgelaten (`"down"`); de spellen timen zelf |
 | 1 / 2 | TOP1 / TOP2 (WLED-knop 3 / 4) | idem |
 | P | PWR_SW | WLED aan/uit |
-| E | COB-stroboscoop (op STERNUM) | COB-flitsen in 3D + FLASH_SYNC hoog zolang ingedrukt; knop *aan* = COB continu aan (test, zonder FLASH_SYNC) |
+| E | SD: COB-stroboscoop (op STERNUM) | COB-flitsen in 3D + FLASH_SYNC hoog zolang ingedrukt; knop *aan* = COB continu aan (test, zonder FLASH_SYNC) |
 
 Menu: **H** of ✕ verbergt het paneel (☰ haalt het terug), ▾ laat alleen de AED-bediening staan,
 en elke sectie klapt in via de titel. Die keuzes en de vinkjes (demo, doorzichtig, gloed) worden
@@ -210,12 +267,13 @@ in de browser onthouden. Op een telefoon start het paneel verborgen (☰), tot j
 
 Voor de ladders herkent de firmware zelf kort/lang/dubbel; houd de toets dus net zo lang
 in als de echte knop. De knoppen *kort*, *lang* en *2x* spelen een vast patroon af.
-Onder het paneel staan de laatste ladderactie, storingen, flitssync en de aan/uit-status.
+Onder het paneel staan de laatste ladderactie, het tempo (getikt of van de preset), de spelstatus,
+storingen, flitssync en de aan/uit-status.
 
 Commando's (ook bruikbaar met `curl` op `/json/state`):
 
 ```json
-{"DrLoveLadder":{"sim":{"ch":0,"btn":1}}}   // STERNUM K1 indrukken (ch 0 = STERNUM, 1 = APEX)
+{"DrLoveLadder":{"sim":{"ch":0,"btn":1}}}   // S< indrukken (ch 0 = STERNUM, 1 = APEX)
 {"DrLoveLadder":{"sim":{"ch":0,"btn":0}}}   // loslaten
 {"DrLoveLadder":{"sim":{"ch":1,"mv":1100}}} // willekeurige spanning; "mv":-1 = loslaten
 {"DrLoveLadder":{"sim":{"flash":1}}}        // FLASH_SYNC hoog; 0 = laag

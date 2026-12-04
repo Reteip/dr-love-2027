@@ -127,6 +127,7 @@ func routes(a *auth, h *hub, webDir, scene string) http.Handler {
 	mux.Handle("/drlove/palx", a.require(http.HandlerFunc(h.servePalx)))
 	mux.Handle("/drlove/preset", a.require(h.adminPost(h.handlePreset)))
 	mux.Handle("/drlove/map", a.require(h.adminPost(h.handleMap)))
+	mux.Handle("/drlove/pulse", a.require(h.adminPost(h.handlePulse)))
 	mux.Handle("/drlove/backups", a.require(http.HandlerFunc(h.serveBackups)))
 	mux.Handle("/drlove/backups/", a.require(http.HandlerFunc(h.serveBackups)))
 	mux.Handle("/", a.require(static))

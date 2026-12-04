@@ -17,7 +17,8 @@ bezoeker ──https──▶ Cloudflare ──tunnel──▶ Synology (Docker)
 
 - Er is een **wachtwoordpagina** (`/login`). Na het inloggen blijft een sessie-cookie 30 dagen geldig. Na 10 foute
   pogingen per IP wordt dat IP 15 minuten geblokkeerd.
-- **Alleen AED-commando's en het Beheer-paneel** komen door: `DrLove.btn` 1–4 (kort/lang/dubbel), de ladder (STERNUM K1–K2, APEX K1–K3),
+- **Alleen AED-commando's en het Beheer-paneel** komen door: `DrLove.btn` 1–4 (kort/lang/dubbel, of `down` true/false voor de spellen, samengevoegd over bezoekers
+zoals de ladder), de ladder (S<, S>, A<, A>, AD),
   de flitssync en `on`. Elk bericht wordt opnieuw opgebouwd uit gecontroleerde velden. Wifi, instellingen, reboot,
   OTA-updates, bestanden en de WLED-webpagina's zijn niet bereikbaar.
 - **Beheer-paneel** (rechts, iedereen die is ingelogd): `ps`, `bri`, `transition` en `seg` (object of lijst, per
@@ -25,7 +26,8 @@ bezoeker ──https──▶ Cloudflare ──tunnel──▶ Synology (Docker)
   en `col`). Segmenten staan gegroepeerd per WLED-set. Daarnaast:
   - `POST /drlove/preset` – huidige stand opslaan als preset 1–250 (met naam) of een preset wissen;
   - `POST /drlove/map` – per knopactie (kort/lang/dubbel) de preset kiezen, en de preset van de flitssync.
-    Alleen dat stukje van de ladder-usermod wordt naar `/json/cfg` geschreven.
+    Alleen dat stukje van de ladder-usermod wordt naar `/json/cfg` geschreven;
+  - `POST /drlove/pulse` – `{"ps":12,"on":true}`: beat-puls bij tap-tempo per preset aan/uit (`um.DrLove.pulse`).
 
   Schrijfacties moeten van dezelfde site komen (Origin-check) en mogen hoogstens om de 500 ms. Vóór elke wijziging
   bewaart de server een **backup** van `presets.json` of `cfg.json` (laatste 50 per soort, in het volume `backups`).

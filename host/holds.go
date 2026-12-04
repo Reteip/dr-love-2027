@@ -33,20 +33,26 @@ type hold struct {
 }
 
 // holdTable merges what every visitor is holding into the one level the ESP sees, like the real
-// hardware: on a ladder the lowest button (lowest voltage) wins, the flash sync is high if anyone holds it.
+// hardware: on a ladder the lowest button (lowest voltage) wins, the flash sync and a WLED button are
+// down if anyone holds them.
 type holdTable struct {
 	mu      sync.Mutex
 	maxHold time.Duration
 	ladder  [len(ladderButtons)]map[uint64]hold
 	flash   map[uint64]time.Time
+	wled    [maxWledButton + 1]map[uint64]time.Time
 	sentCh  [len(ladderButtons)]int
 	sentFl  bool
+	sentBtn [maxWledButton + 1]bool
 }
 
 func newHoldTable(maxHold time.Duration) *holdTable {
 	t := &holdTable{maxHold: maxHold, flash: map[uint64]time.Time{}}
 	for i := range t.ladder {
 		t.ladder[i] = map[uint64]hold{}
+	}
+	for i := range t.wled {
+		t.wled[i] = map[uint64]time.Time{}
 	}
 	return t
 }
@@ -68,6 +74,12 @@ func (t *holdTable) set(client uint64, c command, now time.Time) [][]byte {
 		} else if _, ok := t.flash[client]; !ok {
 			t.flash[client] = now
 		}
+	case cmdHold:
+		if !c.on {
+			delete(t.wled[c.btn], client)
+		} else if _, ok := t.wled[c.btn][client]; !ok {
+			t.wled[c.btn][client] = now
+		}
 	}
 	return t.diff()
 }
@@ -80,6 +92,9 @@ func (t *holdTable) drop(client uint64) [][]byte {
 		delete(t.ladder[i], client)
 	}
 	delete(t.flash, client)
+	for i := range t.wled {
+		delete(t.wled[i], client)
+	}
 	return t.diff()
 }
 
@@ -99,6 +114,13 @@ func (t *holdTable) expire(now time.Time) [][]byte {
 			delete(t.flash, id)
 		}
 	}
+	for i := range t.wled {
+		for id, since := range t.wled[i] {
+			if now.Sub(since) > t.maxHold {
+				delete(t.wled[i], id)
+			}
+		}
+	}
 	return t.diff()
 }
 
@@ -114,6 +136,11 @@ func (t *holdTable) resync() [][]byte {
 	}
 	if t.sentFl {
 		out = append(out, flashWire(true))
+	}
+	for b, down := range t.sentBtn {
+		if down {
+			out = append(out, holdWire(b, true))
+		}
 	}
 	return out
 }
@@ -135,6 +162,12 @@ func (t *holdTable) diff() [][]byte {
 	if fl := len(t.flash) > 0; fl != t.sentFl {
 		t.sentFl = fl
 		out = append(out, flashWire(fl))
+	}
+	for b, holds := range t.wled {
+		if down := len(holds) > 0; down != t.sentBtn[b] {
+			t.sentBtn[b] = down
+			out = append(out, holdWire(b, down))
+		}
 	}
 	return out
 }

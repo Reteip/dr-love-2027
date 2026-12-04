@@ -168,7 +168,10 @@
  },
  "um": {
   "DrLove": {
-   "enabled": true
+   "enabled": true,
+   "refBpm": 120,
+   "scaleSpeeds": true,
+   "pulse": []
   },
   "DrLove Ladder": {
    "enabled": true,
@@ -179,6 +182,10 @@
    "longMs": 600,
    "doubleMs": 350,
    "faultMs": 5000,
+   "tap": {
+    "pad": "apex",
+    "btn": 3
+   },
    "sternum": {
     "pin": 1,
     "thresholds": [
@@ -225,6 +232,12 @@
     "preset": 30,
     "releaseMs": 300
    }
+  },
+  "DrLove Games": {
+   "enabled": true,
+   "arc1": 1,
+   "arc2": 2,
+   "background": 40
   }
  }
 }

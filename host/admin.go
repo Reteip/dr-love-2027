@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -28,6 +29,8 @@ const (
 	minWriteGap   = 500 * time.Millisecond
 	maxNameLen    = 32
 	ladderUsermod = "DrLove Ladder"
+	coreUsermod   = "DrLove"
+	maxPulse      = 16 // MAX_PULSE_PRESETS in drlove_core.cpp
 )
 
 type writeState struct {
@@ -43,6 +46,13 @@ type buttonMap struct {
 	Sternum [][3]int `json:"sternum"`
 	Apex    [][3]int `json:"apex"`
 	Flash   int      `json:"flash"`
+	Tap     tapKey   `json:"tap"`   // the tap-tempo button (AD); btn 0 = none
+	Pulse   []int    `json:"pulse"` // presets with the beat pulse on a tapped tempo
+}
+
+type tapKey struct {
+	Pad string `json:"pad"`
+	Btn int    `json:"btn"`
 }
 
 var writeClient = &http.Client{Timeout: 8 * time.Second}
@@ -188,9 +198,9 @@ var cfgKeep = [][]string{
 	{"light", "gc"}, {"light", "tr", "dur"},
 }
 
-// mapPatch builds the /json/cfg POST for one mapping change. Usermods fall back to their defaults for every field
-// that is missing, so the complete "um" object goes back with only the one preset number changed.
-func mapPatch(cfg map[string]json.RawMessage, pad string, btn, act, ps int) (map[string]any, error) {
+// cfgPatch builds a /json/cfg POST that changes the usermod settings. Usermods fall back to their defaults for every
+// field that is missing, so the complete "um" object goes back with only edit's change in it.
+func cfgPatch(cfg map[string]json.RawMessage, edit func(um map[string]any) error) (map[string]any, error) {
 	full := map[string]any{}
 	for k, v := range cfg {
 		d := json.NewDecoder(bytes.NewReader(v))
@@ -202,23 +212,11 @@ func mapPatch(cfg map[string]json.RawMessage, pad string, btn, act, ps int) (map
 		full[k] = x
 	}
 	um, _ := full["um"].(map[string]any)
-	ladder, _ := um[ladderUsermod].(map[string]any)
-	if ladder == nil {
-		return nil, errors.New("ladder-usermod niet gevonden in WLED")
+	if um == nil {
+		return nil, errors.New("cfg zonder usermods")
 	}
-	if pad == "flash" {
-		f, _ := ladder["flash"].(map[string]any)
-		if f == nil {
-			return nil, errors.New("flitsinstellingen niet gevonden in WLED")
-		}
-		f["preset"] = ps
-	} else {
-		p, _ := ladder[pad].(map[string]any)
-		acts, _ := p[fmt.Sprintf("k%d", btn)].([]any)
-		if len(acts) != 3 {
-			return nil, errors.New("knop niet gevonden in WLED")
-		}
-		acts[act] = ps
+	if err := edit(um); err != nil {
+		return nil, err
 	}
 	patch := map[string]any{"um": um}
 	for _, path := range cfgKeep {
@@ -227,6 +225,82 @@ func mapPatch(cfg map[string]json.RawMessage, pad string, btn, act, ps int) (map
 		}
 	}
 	return patch, nil
+}
+
+// mapPatch changes one preset number in the ladder mapping.
+func mapPatch(cfg map[string]json.RawMessage, pad string, btn, act, ps int) (map[string]any, error) {
+	return cfgPatch(cfg, func(um map[string]any) error {
+		ladder, _ := um[ladderUsermod].(map[string]any)
+		if ladder == nil {
+			return errors.New("ladder-usermod niet gevonden in WLED")
+		}
+		if pad == "flash" {
+			f, _ := ladder["flash"].(map[string]any)
+			if f == nil {
+				return errors.New("flitsinstellingen niet gevonden in WLED")
+			}
+			f["preset"] = ps
+			return nil
+		}
+		p, _ := ladder[pad].(map[string]any)
+		acts, _ := p[fmt.Sprintf("k%d", btn)].([]any)
+		if len(acts) != 3 {
+			return errors.New("knop niet gevonden in WLED")
+		}
+		acts[act] = ps
+		return nil
+	})
+}
+
+// pulsePatch turns the beat pulse on or off for one preset.
+func pulsePatch(cfg map[string]json.RawMessage, ps int, on bool) (map[string]any, error) {
+	return cfgPatch(cfg, func(um map[string]any) error {
+		core, _ := um[coreUsermod].(map[string]any)
+		if core == nil {
+			return errors.New("DrLove-usermod niet gevonden in WLED")
+		}
+		old, _ := core["pulse"].([]any)
+		list := []any{}
+		for _, v := range old {
+			if n, err := strconv.Atoi(fmt.Sprint(v)); err == nil && n != ps {
+				list = append(list, v)
+			}
+		}
+		if on {
+			if len(list) >= maxPulse {
+				return badRequest("maximaal 16 presets met beat-puls")
+			}
+			list = append(list, ps)
+		}
+		core["pulse"] = list
+		return nil
+	})
+}
+
+func (h *hub) handlePulse(w http.ResponseWriter, body []byte) error {
+	var req struct {
+		Ps int   `json:"ps"`
+		On *bool `json:"on"`
+	}
+	if json.Unmarshal(body, &req) != nil || req.On == nil || req.Ps < 1 || req.Ps > maxPreset {
+		return badRequest("ongeldige preset")
+	}
+	var cfg map[string]json.RawMessage
+	if err := getJSON(h.cfg.wledHost, "/json/cfg", &cfg); err != nil {
+		return err
+	}
+	patch, err := pulsePatch(cfg, req.Ps, *req.On)
+	if err != nil {
+		return err
+	}
+	if err := h.backup("/json/cfg", "cfg"); err != nil {
+		return err
+	}
+	if err := h.postWled("/json/cfg", patch); err != nil {
+		return err
+	}
+	h.invalidateMeta()
+	return writeMeta(w, h)
 }
 
 func lookup(m map[string]any, path []string) (any, bool) {
@@ -263,6 +337,8 @@ func readButtonMap(cfg map[string]json.RawMessage) (buttonMap, error) {
 		Flash   struct {
 			Preset int `json:"preset"`
 		} `json:"flash"`
+		Tap   *tapKey `json:"tap"`
+		Pulse []int   `json:"pulse"`
 	}
 	if json.Unmarshal(cfg["um"], &um) != nil {
 		return buttonMap{}, errors.New("cfg zonder usermods")
@@ -284,7 +360,17 @@ func readButtonMap(cfg map[string]json.RawMessage) (buttonMap, error) {
 		}
 		return out
 	}
-	return buttonMap{row(l.Sternum, padButtons["sternum"]), row(l.Apex, padButtons["apex"]), l.Flash.Preset}, nil
+	bm := buttonMap{Sternum: row(l.Sternum, padButtons["sternum"]), Apex: row(l.Apex, padButtons["apex"]), Flash: l.Flash.Preset,
+		Tap: tapKey{"apex", 3}, Pulse: []int{}}
+	if l.Tap != nil {
+		bm.Tap = *l.Tap
+	}
+	for _, ps := range um[coreUsermod].Pulse {
+		if ps >= 1 && ps <= maxPreset {
+			bm.Pulse = append(bm.Pulse, ps)
+		}
+	}
+	return bm, nil
 }
 
 func (h *hub) postWled(path string, msg any) error {

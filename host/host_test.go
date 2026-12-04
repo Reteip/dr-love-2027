@@ -27,6 +27,7 @@ func TestParseCommandAllowlist(t *testing.T) {
 		`{"DrLoveLadder":{"sim":{"ch":1,"btn":3}}}`: `{"DrLoveLadder":{"sim":{"ch":1,"btn":3}}}`,
 		`{"DrLoveLadder":{"sim":{"ch":0,"btn":0}}}`: `{"DrLoveLadder":{"sim":{"ch":0,"btn":0}}}`,
 		`{"DrLoveLadder":{"sim":{"flash":1}}}`:      `{"DrLoveLadder":{"sim":{"flash":1}}}`,
+		`{"DrLove":{"btn":2,"down":true}}`:          `{"DrLove":{"btn":2,"down":true}}`,
 		`{"on":false}`:                              `{"on":false}`,
 		`{"ps":3}`:                                  `{"ps":3,"v":true}`,
 		`{"bri":128}`:                               `{"bri":128,"v":true}`,
@@ -48,6 +49,8 @@ func TestParseCommandAllowlist(t *testing.T) {
 		`{"DrLove":{"btn":0,"act":"short"}}`, // button 0 is the power switch
 		`{"DrLove":{"btn":5,"act":"short"}}`,
 		`{"DrLove":{"btn":1,"act":"reboot"}}`,
+		`{"DrLove":{"btn":1,"act":"short","down":true}}`,
+		`{"DrLove":{"btn":0,"down":true}}`, `{"DrLove":{"btn":1,"down":1}}`,
 		`{"DrLoveLadder":{"sim":{"ch":0,"btn":3}}}`, // STERNUM has 2 buttons
 		`{"DrLoveLadder":{"sim":{"ch":2,"btn":1}}}`,
 		`{"DrLoveLadder":{"sim":{"ch":1,"mv":200}}}`, // raw voltages not allowed
@@ -92,6 +95,16 @@ func TestHoldsLowestButtonWinsAndRelease(t *testing.T) {
 	expect(h.drop(1), `{"DrLoveLadder":{"sim":{"ch":1,"btn":0}}}`)
 	expect(h.expire(now.Add(5 * time.Second)))
 	expect(h.expire(now.Add(9*time.Second)), `{"DrLoveLadder":{"sim":{"flash":0}}}`)
+
+	arc := func(b int, down bool) command { return command{kind: cmdHold, btn: b, on: down} }
+	expect(h.set(1, arc(1, true), now), `{"DrLove":{"btn":1,"down":true}}`)
+	expect(h.set(2, arc(1, true), now)) // already down
+	expect(h.set(1, arc(1, false), now))
+	expect(h.resync(), `{"DrLove":{"btn":1,"down":true}}`)
+	expect(h.drop(2), `{"DrLove":{"btn":1,"down":false}}`)
+	if !arc(1, false).isRelease() {
+		t.Error("an arcade release must never be rate limited")
+	}
 }
 
 func TestTokenBucket(t *testing.T) {
@@ -293,6 +306,7 @@ type httpWled struct {
 	mu      sync.Mutex
 	presets map[string]map[string]any
 	ladder  map[string]any
+	core    map[string]any
 	posts   []string
 }
 
@@ -314,7 +328,7 @@ func (f *httpWled) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(f.presets)
 	case r.URL.Path == "/json/cfg" && r.Method == http.MethodGet:
 		json.NewEncoder(w).Encode(map[string]any{
-			"id": map[string]any{"name": "DrLove"}, "um": map[string]any{ladderUsermod: f.ladder, "DrLove": map[string]any{"enabled": true}},
+			"id": map[string]any{"name": "DrLove"}, "um": map[string]any{ladderUsermod: f.ladder, "DrLove": f.core},
 			"nw":    map[string]any{"espnow": true, "linked_remote": []any{"aabbccddeeff"}, "ins": []any{map[string]any{"ssid": "thuis", "pskl": 8}}},
 			"hw":    map[string]any{"led": map[string]any{"fps": 25, "rgbwm": 255, "total": 235, "ins": []any{}}},
 			"light": map[string]any{"gc": map[string]any{"bri": 1, "col": 2.2, "val": 2.2}, "tr": map[string]any{"dur": 7, "rpc": 5}},
@@ -325,6 +339,7 @@ func (f *httpWled) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		json.Unmarshal(body, &p)
 		f.ladder = p.Um[ladderUsermod]
+		f.core = p.Um[coreUsermod]
 		w.Write([]byte(`{"success":true}`))
 	case r.URL.Path == "/json/state":
 		var p struct {
@@ -351,6 +366,7 @@ func TestPresetAndMapWrites(t *testing.T) {
 			"flash":   map[string]any{"preset": 30, "pin": -1},
 			"longMs":  700,
 		},
+		core: map[string]any{"enabled": true},
 	}
 	wled := httptest.NewServer(fw)
 	defer wled.Close()
@@ -441,5 +457,21 @@ func TestPresetAndMapWrites(t *testing.T) {
 	}
 	if resp, _ = browser.Get(srv.URL + "/drlove/backups/..%2f..%2fetc%2fpasswd"); resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("traversal: %d", resp.StatusCode)
+	}
+
+	if code, m = post("/drlove/pulse", `{"ps":12,"on":true}`, srv.URL); code != http.StatusOK || fmt.Sprint(m.Map.Pulse) != "[12]" || m.Map.Tap != (tapKey{"apex", 3}) {
+		t.Fatalf("pulse on: %d %+v", code, m.Map)
+	}
+	post("/drlove/pulse", `{"ps":5,"on":true}`, srv.URL)
+	if code, m = post("/drlove/pulse", `{"ps":12,"on":false}`, srv.URL); code != http.StatusOK || fmt.Sprint(m.Map.Pulse) != "[5]" {
+		t.Fatalf("pulse off: %d %+v", code, m.Map)
+	}
+	if fw.ladder["apex"] == nil || fw.core["enabled"] != true {
+		t.Fatalf("pulse must keep the other usermod settings: %+v %+v", fw.ladder, fw.core)
+	}
+	for _, bad := range []string{`{"ps":0,"on":true}`, `{"ps":5}`, `{"ps":251,"on":false}`} {
+		if code, _ := post("/drlove/pulse", bad, srv.URL); code != http.StatusBadRequest {
+			t.Fatalf("%s: %d", bad, code)
+		}
 	}
 }

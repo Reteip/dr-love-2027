@@ -388,6 +388,12 @@ function pressWled(id, act = 'short') {
   else demoPulse = performance.now();
 }
 
+// The arcade buttons drive the games, which time presses themselves: send the raw level.
+function holdWled(id, down) {
+  if (wsOpen()) ws.send(JSON.stringify({ DrLove: { btn: id, down } }));
+  else if (down) demoPulse = performance.now();
+}
+
 const sameAction = (x, y) => JSON.stringify(x) === JSON.stringify(y);
 
 // Show a control as pressed in 3D: pushed 2 mm into its housing and lit, whether pressed by mouse, key or panel.
@@ -683,15 +689,15 @@ requestAnimationFrame(animate);
 // short/long/double detection run exactly as with the real pads. WLED buttons 1..4 are detected here
 // (same 600 ms / 350 ms timing as WLED) and sent as one virtual press.
 const LADDER_KEYS = [
-  { ch: 0, btn: 1, key: 'q', label: 'STERNUM K1' },
-  { ch: 0, btn: 2, key: 'w', label: 'STERNUM K2' },
-  { ch: 1, btn: 1, key: 'a', label: 'APEX K1' },
-  { ch: 1, btn: 2, key: 's', label: 'APEX K2' },
-  { ch: 1, btn: 3, key: 'd', label: 'APEX K3' },
+  { ch: 0, btn: 1, key: 'q', label: 'S&lt; <small>sternum, bij lichaam</small>' },
+  { ch: 0, btn: 2, key: 'w', label: 'S&gt; <small>sternum, van lichaam</small>' },
+  { ch: 1, btn: 1, key: 'a', label: 'A&lt; <small>apex, bij lichaam</small>' },
+  { ch: 1, btn: 2, key: 's', label: 'A&gt; <small>apex, van lichaam</small>' },
+  { ch: 1, btn: 3, key: 'd', label: 'AD <small>apex duim · tap-tempo</small>' },
 ];
 const WLED_KEYS = [
-  { id: 1, key: 'z', label: 'ARC1 (arcade L)' },
-  { id: 2, key: 'x', label: 'ARC2 (arcade R)' },
+  { id: 1, key: 'z', label: 'ARC1 <small>spellen</small>', raw: true },
+  { id: 2, key: 'x', label: 'ARC2 <small>spellen</small>', raw: true },
   { id: 3, key: '1', label: 'TOP1' },
   { id: 4, key: '2', label: 'TOP2' },
 ];
@@ -753,6 +759,7 @@ function wledDown(w) {
   w.holdBtn?.classList.add('held');
   showPressed({ wled: w.id }, true);
   clearTimeout(w.longTimer);
+  if (w.raw) { holdWled(w.id, true); return; }
   w.longTimer = setTimeout(() => { w.longSent = true; w.pending = false; clearTimeout(w.doubleTimer); pressWled(w.id, 'long'); }, LONG_MS);
 }
 
@@ -762,6 +769,7 @@ function wledUp(w) {
   w.holdBtn?.classList.remove('held');
   showPressed({ wled: w.id }, false);
   clearTimeout(w.longTimer);
+  if (w.raw) { holdWled(w.id, false); return; }
   if (w.longSent) return;
   if (w.pending) {
     w.pending = false;
@@ -798,7 +806,8 @@ function setupAed() {
     ]);
   }
   for (const w of WLED_KEYS) {
-    w.holdBtn = makeButton('houd', 'Ingedrukt houden: kort / lang (≥600 ms) / 2x binnen 350 ms', () => wledDown(w), () => wledUp(w));
+    w.holdBtn = makeButton('houd', w.raw ? 'Ingedrukt houden. Lang ARC1 = spelmenu, kort = volgende, lang = kies'
+      : 'Ingedrukt houden: kort / lang (≥600 ms) / 2x binnen 350 ms', () => wledDown(w), () => wledUp(w));
     aedRow(`${w.label} <small>#${w.id}</small>`, w.key, [w.holdBtn]);
   }
   aed.powerBtn = makeButton('aan/uit', 'PWR_SW (WLED-knop 0, schakelaar)', togglePower);
@@ -812,7 +821,7 @@ function addStrobeRow(si) {
     if (on) steadyLights.add(si); else steadyLights.delete(si);
     test.textContent = on ? 'uit' : 'aan';
   });
-  aedRow('STERNUM COB-strobo', 'e', [aed.strobeBtn, test]);
+  aedRow('SD <small>sternum duim · strobo</small>', 'e', [aed.strobeBtn, test]);
 }
 
 function setAedStatus(html, cls = '') {
@@ -824,17 +833,19 @@ function setAedStatus(html, cls = '') {
 function updateAedState(st) {
   if (typeof st.on === 'boolean') aed.on = st.on;
   if (aed.powerBtn) aed.powerBtn.textContent = aed.on === false ? 'uit → aan' : 'aan → uit';
-  const lad = st.DrLoveLadder, core = st.DrLove?.last;
+  const lad = st.DrLoveLadder, core = st.DrLove?.last, tempo = st.DrLove, game = st.DrLove?.game;
   const parts = [`WLED ${aed.on === false ? '<b style="color:#f77">UIT</b>' : 'aan'}${st.ps > 0 ? `, preset ${st.ps}` : ''}`];
   if (lad) {
     const pad = ['STERNUM', 'APEX'];
     if (lad.last?.n > 0) {
       const a = lad.last;
-      parts.push(`ladder: ${pad[a.pad] ?? a.pad} K${a.btn} ${a.act} → ${a.ignored ? 'genegeerd (uit)' : a.ps ? `preset ${a.ps}` : 'geen preset'}`);
+      parts.push(`ladder: ${esc(a.name ?? `${a.pad} K${a.btn}`)} ${a.act} → ${a.ignored ? 'genegeerd (uit)' : a.tap ? (a.act === 'long' ? 'tempo reset' : 'tempo tik') : a.ps ? `preset ${a.ps}` : 'geen preset'}`);
     }
     (lad.fault || []).forEach((f, i) => f && parts.push(`<span style="color:#f77">STORING ${pad[i]}</span>`));
     if (lad.flash) parts.push('<span style="color:#fc6">flitssync actief</span>');
   }
+  if (tempo?.bpm) parts.push(`tempo ${tempo.bpm} BPM${tempo.tap ? ' <b style="color:#ff4f8b">getikt</b>' : ''}${tempo.pulse ? ' · beat-puls' : ''}`);
+  if (game && game.st && game.st !== 'idle') parts.push(`<span style="color:#6cf">spel: ${esc(game.name)} · ${game.st}${game.st === 'result' ? ` · ${game.score}` : ''}</span>`);
   if (core) parts.push(`knop #${core.btn} ${core.act}${core.ok ? '' : ' – <span style="color:#f77">niet geconfigureerd op dit bord</span>'}`);
   setAedStatus(parts.join('<br>'));
 }
@@ -849,7 +860,9 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;',
 const SET_COLORS = ['#666', '#c62828', '#2e7d32', '#1565c0', '#ef6c00', '#6a1b9a', '#00838f', '#827717'];
 const SLIDERS = [['sx', 'Snelheid'], ['ix', 'Intensiteit'], ['c1', 'Extra 1'], ['c2', 'Extra 2'], ['c3', 'Extra 3']];
 const COLOR_LABELS = ['Fx', 'Bg', 'Cs'];
-const MAP_ROWS = [['sternum', 1, 'STERNUM K1'], ['sternum', 2, 'STERNUM K2'], ['apex', 1, 'APEX K1'], ['apex', 2, 'APEX K2'], ['apex', 3, 'APEX K3']];
+const MAP_ROWS = [['sternum', 1, 'S<'], ['sternum', 2, 'S>'], ['apex', 1, 'A<'], ['apex', 2, 'A>'], ['apex', 3, 'AD']];
+// K1 sits closest to the body, the last one under the thumb
+const isTap = (pad, btn) => adminMeta?.map?.tap?.pad === pad && adminMeta.map.tap.btn === btn;
 
 function fillSelect(sel, items, first) {
   const v = sel.value;
@@ -880,6 +893,7 @@ function applyMeta(m) {
   showPal();
   fillSelect(ADM('ps'), presetItems(), '–');
   renderMap();
+  showPulse();
   if (lastAdminState) updateAdmin(lastAdminState);
 }
 
@@ -907,6 +921,7 @@ function updateAdmin(st) {
   if (!busy(ADM('ps'))) ADM('ps').value = st.ps > 0 && presetName(st.ps) ? String(st.ps) : '';
   if (st.ps !== shownPs && st.ps > 0 && presetName(st.ps) && !busy(ADM('pname')) && !busy(ADM('pid'))) {
     ADM('pname').value = presetName(st.ps); ADM('pid').value = st.ps;
+    showPulse();
   }
   if (adminMeta) shownPs = st.ps;
   setChk(ADM('on'), st.on);
@@ -1045,6 +1060,23 @@ ADM('ps').addEventListener('change', () => {
   if (!id) return;
   adminSend({ ps: id });
   ADM('pid').value = id; ADM('pname').value = presetName(id) || '';
+  showPulse();
+});
+
+// ---- beat pulse: which presets flash on the beat when AD taps a tempo
+function showPulse() {
+  const id = +ADM('pid').value, list = adminMeta?.map?.pulse;
+  ADM('pulse').disabled = !list || !(id >= 1 && id <= 250);
+  ADM('pulse').checked = !!list?.includes(id);
+}
+ADM('pid').addEventListener('input', showPulse);
+ADM('pulse').addEventListener('change', async () => {
+  const ps = +ADM('pid').value, on = ADM('pulse').checked;
+  msg(ADM('pmsg'), 'Opslaan…');
+  try {
+    applyMeta(await adminPost('/drlove/pulse', { ps, on }));
+    msg(ADM('pmsg'), `Beat-puls ${on ? 'aan' : 'uit'} voor preset ${ps}`);
+  } catch (e) { msg(ADM('pmsg'), `Mislukt: ${e.message}`, true); showPulse(); }
 });
 ADM('on').addEventListener('change', () => adminSend({ on: ADM('on').checked }));
 bindRange(ADM('bri'), () => ({ bri: +ADM('bri').value }));
@@ -1165,7 +1197,7 @@ function msg(el, text, err) { el.textContent = text; el.classList.toggle('err', 
 const usedBy = id => {
   const m = adminMeta?.map, out = [];
   if (!m) return out;
-  MAP_ROWS.forEach(([pad, b, label]) => (m[pad]?.[b - 1] || []).forEach((p, a) => p === id && out.push(`${label} ${['kort', 'lang', 'dubbel'][a]}`)));
+  MAP_ROWS.forEach(([pad, b, label]) => !isTap(pad, b) && (m[pad]?.[b - 1] || []).forEach((p, a) => p === id && out.push(`${label} ${['kort', 'lang', 'dubbel'][a]}`)));
   if (m.flash === id) out.push('Flits');
   return out;
 };
@@ -1210,7 +1242,8 @@ function renderMap() {
   let html = '', pad = '';
   for (const [p, b, label] of MAP_ROWS) {
     if (p !== pad) { pad = p; html += `<tr><th colspan="2">${p.toUpperCase()}</th></tr>`; }
-    html += ACTS.map((act, a) => `<tr><td>${a === 0 ? `K${b}` : ''} ${act}</td>`
+    if (isTap(p, b)) { html += `<tr><td>${esc(label)}</td><td>tap-tempo (lang = reset)</td></tr>`; continue; }
+    html += ACTS.map((act, a) => `<tr><td>${a === 0 ? esc(label) : ''} ${act}</td>`
       + `<td><select data-pad="${p}" data-btn="${b}" data-act="${a}" title="${label} ${act}">${opts(m[p]?.[b - 1]?.[a] || 0)}</select></td></tr>`).join('');
   }
   t.innerHTML = html + `<tr><th colspan="2">FLITS</th></tr><tr><td>sync</td><td><select data-pad="flash">${opts(m.flash)}</select></td></tr>`;

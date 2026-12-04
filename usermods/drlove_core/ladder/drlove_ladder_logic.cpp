@@ -7,6 +7,7 @@ const char* ladderActionName(LadderAction action) {
     case LadderAction::Short:  return "short";
     case LadderAction::Long:   return "long";
     case LadderAction::Double: return "double";
+    case LadderAction::Press:  return "press";
     default:                   return "none";
   }
 }
@@ -42,8 +43,10 @@ uint16_t bandCentreMillivolts(uint8_t button, const uint16_t* thresholds, uint8_
 
 void LadderButtons::reset() {
   const LadderTiming keep = timing;
+  const uint8_t tap = tapButton;
   *this = LadderButtons();
   timing = keep;
+  tapButton = tap;
 }
 
 void LadderButtons::push(uint8_t button, LadderAction action) {
@@ -74,6 +77,16 @@ void LadderButtons::cancelPress() {
 
 void LadderButtons::onPress(uint8_t button, uint32_t now) {
   if (fault || !isArmed) return;
+  if (button == tapButton) {
+    if (pending) push(pending, LadderAction::Short);
+    pending = 0;
+    secondPress = false;
+    held = button;
+    heldSince = now;
+    longSent = false;
+    push(button, LadderAction::Press);
+    return;
+  }
   if (pending && pending == button && now - releasedAt <= timing.doubleMs) {
     secondPress = true;
   } else {
@@ -90,7 +103,7 @@ void LadderButtons::onRelease(uint32_t now) {
   if (!held) return;
   const uint8_t button = held;
   held = 0;
-  if (longSent) {
+  if (longSent || button == tapButton) {
     secondPress = false;
     return;
   }

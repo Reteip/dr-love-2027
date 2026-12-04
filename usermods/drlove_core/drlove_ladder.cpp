@@ -1,8 +1,11 @@
 // Dr Love resistor-ladder pads (STERNUM / APEX) and COB flash sync for WLED.
+// Button names: S< and S> on STERNUM, A< / A> / AD on APEX (AD = thumb, tap tempo); SD is the
+// strobe thumb button that drives the flash sync. Config keys stay k1..k3 for compatibility.
 // The hardware-independent logic lives in ladder/drlove_ladder_logic.*; this file only does
 // ADC sampling, pin allocation, presets, configuration and the info/state JSON.
 #include "wled.h"
 #include "ladder/drlove_ladder_logic.h"
+#include "drlove_shared.h"
 
 #ifndef DRLOVE_LADDER_S_PIN
   #define DRLOVE_LADDER_S_PIN 1
@@ -29,6 +32,12 @@ constexpr size_t SNAPSHOT_SIZE = 8192;
 const char* const PAD_NAMES[CHANNELS] = {"STERNUM", "APEX"};
 const char* const PAD_KEYS[CHANNELS] = {"sternum", "apex"};
 const char* const BUTTON_KEYS[LADDER_MAX_BUTTONS] = {"k1", "k2", "k3", "k4"};
+// K1 sits closest to the body, the last APEX button under the thumb.
+const char* const BUTTON_NAMES[CHANNELS][LADDER_MAX_BUTTONS] = {{"S<", "S>", "S?", "S?"}, {"A<", "A>", "AD", "A?"}};
+
+const char* buttonName(uint8_t pad, uint8_t button) {
+  return (pad < CHANNELS && button >= 1 && button <= LADDER_MAX_BUTTONS) ? BUTTON_NAMES[pad][button - 1] : "?";
+}
 
 struct LadderChannel {
   uint8_t buttons = 0;
@@ -87,6 +96,8 @@ class DrLoveLadder : public Usermod {
     uint16_t sampleMs = 10;
     uint8_t samples = 5;
     drlove::LadderTiming timing;
+    uint8_t tapPad = CH_APEX;  // AD: tap tempo
+    uint8_t tapButton = 3;     // 0 = no tap button
 
     LadderChannel ch[CHANNELS] = {
       makeChannel(2, DRLOVE_LADDER_S_PIN, STERNUM_TH, STERNUM_PS),
@@ -154,10 +165,12 @@ class DrLoveLadder : public Usermod {
     }
 
     void applyTiming() {
-      for (auto& c : ch) {
-        c.logic.setTiming(timing);
-        c.logic.reset();
+      for (uint8_t i = 0; i < CHANNELS; i++) {
+        ch[i].logic.setTiming(timing);
+        ch[i].logic.setTapButton(i == tapPad ? tapButton : 0);
+        ch[i].logic.reset();
       }
+      drlove::shared.flashPreset = flashEnabled ? flashPreset : 0;
     }
 
     uint16_t readMillivolts(const LadderChannel& c) {
@@ -200,14 +213,24 @@ class DrLoveLadder : public Usermod {
     void onLadderEvent(uint8_t pad, const LadderEvent& ev) {
       const LadderChannel& c = ch[pad];
       if (ev.button < 1 || ev.button > c.buttons || ev.action == LadderAction::None) return;
+      const bool tap = pad == tapPad && ev.button == tapButton;
       last.pad = pad;
       last.button = ev.button;
       last.action = ev.action;
-      last.preset = c.presets[ev.button - 1][(uint8_t)ev.action - 1];
+      last.preset = tap ? 0 : c.presets[ev.button - 1][(uint8_t)ev.action - 1];
       last.ignored = ignoreWhenOff && bri == 0;
       last.count++;
-      DEBUG_PRINTF_P(PSTR("DrLove ladder %s K%u %s -> preset %u%s\n"), PAD_NAMES[pad], ev.button,
+      DEBUG_PRINTF_P(PSTR("DrLove ladder %s %s -> preset %u%s\n"), buttonName(pad, ev.button),
                      drlove::ladderActionName(ev.action), last.preset, last.ignored ? " (genegeerd)" : "");
+      if (tap) {
+        // A tap only changes the tempo; holding the tap button returns to the preset's own tempo.
+        if (!last.ignored) {
+          if (ev.action == LadderAction::Press) drlove::shared.tempo.tap(millis());
+          else if (ev.action == LadderAction::Long) drlove::shared.tempo.clear();
+        }
+        interfaceUpdateCallMode = CALL_MODE_WS_SEND;
+        return;
+      }
       if (!last.ignored && last.preset > 0) {
         dropFlashSnapshot();  // the user picked a new look; do not restore the old one after the flash
         applyPreset(last.preset, CALL_MODE_BUTTON_PRESET);
@@ -259,6 +282,7 @@ class DrLoveLadder : public Usermod {
       if (restorePending && now - flashFellAt >= flashReleaseMs) {
         if (bri == 0) { dropFlashSnapshot(); return; }  // switched off during the flash: stay off
         if (savedPreset > 0) {
+          drlove::shared.restorePreset = savedPreset;
           applyPreset(savedPreset, CALL_MODE_BUTTON_PRESET);
           dropFlashSnapshot();
         } else if (snapshot && !snapshot->isNull() && tryLockJson()) {
@@ -281,7 +305,7 @@ class DrLoveLadder : public Usermod {
       }
       JsonArray a = info.createNestedArray(key);
       a.add(val);
-      a.add(F(" mV (K1..rust)"));
+      a.add(c.buttons == 3 ? F(" mV (A<, A>, AD, rust)") : F(" mV (S<, S>, rust)"));
       snprintf_P(key, sizeof(key), PSTR("%s voorstel"), pad);
       a = info.createNestedArray(key);
       if (!ok) { a.add(F("druk elke knop")); return; }
@@ -322,7 +346,7 @@ class DrLoveLadder : public Usermod {
           continue;
         }
         const uint8_t stable = c.logic.stableButton();
-        if (stable) snprintf_P(val, sizeof(val), PSTR("%u mV, K%u"), c.lastMv, stable);
+        if (stable) snprintf_P(val, sizeof(val), PSTR("%u mV, %s"), c.lastMv, buttonName(i, stable));
         else snprintf_P(val, sizeof(val), PSTR("%u mV, rust"), c.lastMv);
         a.add(val);
         if (c.simMv >= 0) a.add(F(" (sim)"));
@@ -331,7 +355,7 @@ class DrLoveLadder : public Usermod {
         uint16_t proposal[LADDER_MAX_BUTTONS];
         addCalibration(user, c, PAD_NAMES[i], proposal, suggestion(c, proposal));
       }
-      JsonArray f = user.createNestedArray(F("Flitssync"));
+      JsonArray f = user.createNestedArray(F("Flitssync (SD)"));
       if (!flashEnabled) f.add(F("uit"));
       else {
         snprintf_P(val, sizeof(val), PSTR("%s, %s, %lu flitsen"), flashLevel ? "hoog" : "laag",
@@ -342,8 +366,13 @@ class DrLoveLadder : public Usermod {
       }
       if (last.count) {
         JsonArray l = user.createNestedArray(F("Laatste ladderactie"));
-        snprintf_P(val, sizeof(val), PSTR("%s K%u %s -> preset %u%s"), PAD_NAMES[last.pad], last.button,
-                   drlove::ladderActionName(last.action), last.preset, last.ignored ? " (genegeerd, WLED uit)" : "");
+        if (last.pad == tapPad && last.button == tapButton) {
+          snprintf_P(val, sizeof(val), PSTR("%s %s -> tempo%s"), buttonName(last.pad, last.button),
+                     last.action == LadderAction::Long ? "reset" : "tik", last.ignored ? " (genegeerd, WLED uit)" : "");
+        } else {
+          snprintf_P(val, sizeof(val), PSTR("%s %s -> preset %u%s"), buttonName(last.pad, last.button),
+                     drlove::ladderActionName(last.action), last.preset, last.ignored ? " (genegeerd, WLED uit)" : "");
+        }
         l.add(val);
       }
     }
@@ -354,8 +383,10 @@ class DrLoveLadder : public Usermod {
       if (last.count) {
         l[F("pad")] = PAD_NAMES[last.pad];
         l[F("btn")] = last.button;
+        l[F("name")] = buttonName(last.pad, last.button);
         l[F("act")] = drlove::ladderActionName(last.action);
         l[F("ps")] = last.preset;
+        l[F("tap")] = last.pad == tapPad && last.button == tapButton;
         l[F("ignored")] = last.ignored;
       }
       l[F("n")] = last.count;
@@ -370,7 +401,7 @@ class DrLoveLadder : public Usermod {
       }
     }
 
-    // {"DrLoveLadder":{"sim":{"ch":0,"btn":1}}}  hold K1 on STERNUM (btn 0 or "mv":-1 releases)
+    // {"DrLoveLadder":{"sim":{"ch":0,"btn":1}}}  hold S< on STERNUM (btn 0 or "mv":-1 releases)
     // {"DrLoveLadder":{"sim":{"ch":1,"mv":1050}}} inject a raw voltage
     // {"DrLoveLadder":{"sim":{"flash":1}}}       simulate FLASH_SYNC high (0 = low)
     // {"DrLoveLadder":{"cal":"reset"}}           forget the measured calibration levels
@@ -423,6 +454,9 @@ class DrLoveLadder : public Usermod {
       top[F("longMs")] = timing.longMs;
       top[F("doubleMs")] = timing.doubleMs;
       top[F("faultMs")] = timing.faultMs;
+      JsonObject t = top.createNestedObject(F("tap"));
+      t[F("pad")] = PAD_KEYS[tapPad];
+      t[F("btn")] = tapButton;
       for (uint8_t i = 0; i < CHANNELS; i++) {
         const LadderChannel& c = ch[i];
         JsonObject p = top.createNestedObject(PAD_KEYS[i]);
@@ -457,6 +491,14 @@ class DrLoveLadder : public Usermod {
       complete &= getJsonValue(top[F("longMs")], timing.longMs, (uint16_t)600);
       complete &= getJsonValue(top[F("doubleMs")], timing.doubleMs, (uint16_t)350);
       complete &= getJsonValue(top[F("faultMs")], timing.faultMs, (uint16_t)5000);
+      JsonObject t = top[F("tap")];
+      if (t.isNull()) complete = false;
+      else {
+        const char* tp = t[F("pad")] | PAD_KEYS[CH_APEX];
+        tapPad = strcmp(tp, PAD_KEYS[CH_STERNUM]) == 0 ? CH_STERNUM : CH_APEX;
+        complete &= getJsonValue(t[F("btn")], tapButton, (uint8_t)3);
+        if (tapButton > ch[tapPad].buttons) tapButton = 0;
+      }
       sampleMs = constrain(sampleMs, 2, 100);
       samples = constrain(samples, 1, drlove::LADDER_MAX_SAMPLES);
 
@@ -486,6 +528,7 @@ class DrLoveLadder : public Usermod {
         complete &= getJsonValue(f[F("releaseMs")], flashReleaseMs, (uint16_t)300);
       }
 
+      drlove::shared.flashPreset = flashEnabled ? flashPreset : 0;
       if (initDone) {
         applyTiming();
         if (oldPins[0] != ch[0].pin || oldPins[1] != ch[1].pin || oldPins[2] != flashPin ||
@@ -501,10 +544,16 @@ class DrLoveLadder : public Usermod {
     void appendConfigData(Print& uiScript) override {
       uiScript.print(F("addInfo('DrLove Ladder:sternum:pin',1,'ADC1, GPIO1-10');"));
       uiScript.print(F("addInfo('DrLove Ladder:apex:pin',1,'ADC1, GPIO1-10');"));
-      uiScript.print(F("addInfo('DrLove Ladder:sternum:thresholds[]',1,'mV, oplopend: K1, K2');"));
-      uiScript.print(F("addInfo('DrLove Ladder:apex:thresholds[]',1,'mV, oplopend: K1, K2, K3');"));
-      uiScript.print(F("addInfo('DrLove Ladder:sternum:k1[]',1,'preset kort / lang / dubbel, 0 = niets');"));
-      uiScript.print(F("addInfo('DrLove Ladder:flash:pin',1,'actief hoog, -1 = geen');"));
+      uiScript.print(F("addInfo('DrLove Ladder:sternum:thresholds[]',1,'mV, oplopend: S&lt;, S&gt;');"));
+      uiScript.print(F("addInfo('DrLove Ladder:apex:thresholds[]',1,'mV, oplopend: A&lt;, A&gt;, AD');"));
+      uiScript.print(F("addInfo('DrLove Ladder:sternum:k1[]',1,'S&lt; (bij het lichaam): preset kort / lang / dubbel, 0 = niets');"));
+      uiScript.print(F("addInfo('DrLove Ladder:sternum:k2[]',1,'S&gt; (van het lichaam af)');"));
+      uiScript.print(F("addInfo('DrLove Ladder:apex:k1[]',1,'A&lt; (bij het lichaam)');"));
+      uiScript.print(F("addInfo('DrLove Ladder:apex:k2[]',1,'A&gt; (van het lichaam af)');"));
+      uiScript.print(F("addInfo('DrLove Ladder:apex:k3[]',1,'AD (duim); ongebruikt als dit de tap-knop is');"));
+      uiScript.print(F("addInfo('DrLove Ladder:tap:pad',1,'sternum of apex');"));
+      uiScript.print(F("addInfo('DrLove Ladder:tap:btn',1,'tap-tempo: 3 = AD, 0 = uit; lang = tempo reset');"));
+      uiScript.print(F("addInfo('DrLove Ladder:flash:pin',1,'SD-strobo, actief hoog, -1 = geen');"));
       uiScript.print(F("addInfo('DrLove Ladder:flash:releaseMs',1,'ms na de laatste flits');"));
       uiScript.print(F("addInfo('DrLove Ladder:ignoreWhenOff',1,'negeer ladder als WLED uit staat');"));
     }

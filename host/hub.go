@@ -389,7 +389,7 @@ func (h *hub) onClientText(c *client, data []byte, now time.Time) {
 		if snap := h.snapshot(); snap != nil {
 			trySend(c, outMsg{websocket.MessageText, snap})
 		}
-	case cmdLadder, cmdFlash:
+	case cmdLadder, cmdFlash, cmdHold:
 		h.toEsp(h.holds.set(c.id, cmd, now)...)
 	default:
 		h.toEsp(cmd.wire())

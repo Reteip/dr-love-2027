@@ -1,0 +1,671 @@
+#include "drlove_games_logic.h"
+
+namespace drlove {
+namespace games {
+
+namespace {
+
+// 3x5 digits, 5 rows of 3 bits each (bit 2 = left column).
+const uint8_t FONT[10][5] = {
+  {7, 5, 5, 5, 7}, {2, 6, 2, 2, 7}, {7, 1, 7, 4, 7}, {7, 1, 3, 1, 7}, {5, 5, 7, 1, 1},
+  {7, 4, 7, 1, 7}, {7, 4, 7, 5, 7}, {7, 1, 2, 2, 2}, {7, 5, 7, 5, 7}, {7, 5, 7, 1, 7},
+};
+
+// 8x8 icons, bit 7 = left column.
+const uint8_t ICON_HEART[8] = {0x66, 0xFF, 0xFF, 0xFF, 0x7E, 0x3C, 0x18, 0x00};
+const uint8_t ICON_HEART_LINE[8] = {0x66, 0x99, 0x81, 0x81, 0x42, 0x24, 0x18, 0x00};
+const uint8_t ICON_MUG[8] = {0x78, 0x7C, 0x7A, 0x7A, 0x7A, 0x7C, 0x78, 0x00};
+const uint8_t ICON_ECG[8] = {0x00, 0x08, 0x08, 0x14, 0xD5, 0x22, 0x00, 0x00};
+const uint8_t ICON_BOLT[8] = {0x0C, 0x18, 0x30, 0x7E, 0x0C, 0x18, 0x30, 0x00};
+const uint8_t ICON_FAST[8] = {0x90, 0x48, 0x24, 0x12, 0x24, 0x48, 0x90, 0x00};
+const uint8_t ICON_CROSS[8] = {0x00, 0x18, 0x18, 0x7E, 0x7E, 0x18, 0x18, 0x00};
+const uint8_t ICON_WHEEL[8] = {0x3C, 0x42, 0xA5, 0x99, 0x99, 0xA5, 0x42, 0x3C};
+const uint8_t ICON_X[8] = {0x81, 0x42, 0x24, 0x18, 0x18, 0x24, 0x42, 0x81};
+const uint8_t ICON_SMILE[8] = {0x3C, 0x42, 0xA5, 0x81, 0xA5, 0x99, 0x42, 0x3C};
+const uint8_t ICON_NOTE[8] = {0x1F, 0x11, 0x11, 0x11, 0x33, 0x77, 0x66, 0x00};
+
+struct GameInfo {
+  const char* name;
+  const uint8_t* icon;
+  uint32_t color;
+};
+const GameInfo GAMES[uint8_t(Game::Count)] = {
+  {"Liefdesmeter", ICON_HEART, C_PINK},
+  {"Alcoholmeter", ICON_MUG, rgb(255, 150, 0)},
+  {"Hartslag-match", ICON_ECG, C_RED},
+  {"Reactieduel", ICON_BOLT, rgb(255, 255, 0)},
+  {"Tik-sprint", ICON_FAST, rgb(0, 200, 255)},
+  {"Defibrillator", ICON_CROSS, C_GREEN},
+  {"Rad van liefde", ICON_WHEEL, rgb(180, 0, 255)},
+};
+
+struct WheelInfo {
+  const char* name;
+  const uint8_t* icon;
+  uint32_t color;
+};
+const WheelInfo WHEEL[WHEEL_SECTORS] = {
+  {"Kus", ICON_X, C_RED},
+  {"Knuffel", ICON_HEART_LINE, rgb(255, 100, 0)},
+  {"Shotje", ICON_MUG, rgb(255, 220, 0)},
+  {"Dansje", ICON_NOTE, C_GREEN},
+  {"Selfie", ICON_SMILE, rgb(0, 80, 255)},
+  {"Hartje", ICON_HEART, C_PINK},
+};
+
+const uint32_t PLAYER[2] = {COLOR_A, COLOR_B};
+
+constexpr uint32_t LOVE_HOLD_MS = 400;
+constexpr uint32_t LOVE_MEASURE_MS = 3000;
+constexpr uint32_t ALCOHOL_BLOW_MS = 3000;
+constexpr uint32_t SHORT_FLASH_MS = 900;
+constexpr uint32_t REACTION_MIN_MS = 2000;
+constexpr uint32_t REACTION_MAX_MS = 3000;   // extra random part
+constexpr uint32_t SPRINT_COUNTDOWN_MS = 3000;
+constexpr uint32_t SPRINT_MS = 5000;
+constexpr uint16_t SPRINT_FULL = 40;          // taps for a full bar
+constexpr uint32_t DEFIB_PERIOD_MS = 2400;
+constexpr uint8_t DEFIB_ZONE_LO = 170;
+constexpr uint8_t DEFIB_ZONE_HI = 225;
+constexpr uint8_t DEFIB_TRIES = 3;
+constexpr uint32_t SHOCK_MS = 400;
+constexpr uint32_t SPIN_MS = 4000;
+constexpr uint32_t RESULT_DEAD_MS = 800;      // ignore frantic presses right after a game
+
+uint32_t scale(uint32_t c, uint8_t level) {
+  const uint32_t r = ((c >> 16) & 0xFF) * level / 255;
+  const uint32_t g = ((c >> 8) & 0xFF) * level / 255;
+  const uint32_t b = (c & 0xFF) * level / 255;
+  return (r << 16) | (g << 8) | b;
+}
+
+uint32_t hash(uint32_t x) {
+  x ^= x >> 16;
+  x *= 0x7feb352dUL;
+  x ^= x >> 15;
+  x *= 0x846ca68bUL;
+  x ^= x >> 16;
+  return x;
+}
+
+// 0..255..0 over period.
+uint8_t triangle(uint32_t t, uint32_t period) {
+  const uint32_t p = t % period;
+  const uint32_t half = period / 2;
+  return uint8_t(p < half ? p * 255 / half : (period - p) * 255 / half);
+}
+
+uint32_t alcoholColor(uint8_t tenths) {
+  if (tenths < 5) return C_GREEN;
+  if (tenths < 15) return rgb(255, 220, 0);
+  if (tenths < 25) return rgb(255, 100, 0);
+  return C_RED;
+}
+
+void fillRing(Frame& f, uint8_t level, uint32_t color) {
+  const uint16_t n = uint16_t(level) * RING_N / 255;
+  for (uint8_t i = 0; i < n; i++) f.ring[i] = color;
+}
+
+uint16_t wheelPos(uint32_t start, uint32_t travel, uint32_t t) {
+  if (t >= SPIN_MS) t = SPIN_MS;
+  const float x = 1.0f - float(t) / float(SPIN_MS);
+  return uint16_t((start + uint32_t(float(travel) * (1.0f - x * x * x))) % RING_N);
+}
+
+}  // namespace
+
+const char* gameName(Game g) {
+  return uint8_t(g) < uint8_t(Game::Count) ? GAMES[uint8_t(g)].name : "?";
+}
+
+const char* stateName(State s) {
+  switch (s) {
+    case State::Idle: return "idle";
+    case State::Menu: return "menu";
+    case State::Intro: return "intro";
+    case State::Play: return "play";
+    case State::Result: return "result";
+  }
+  return "?";
+}
+
+const char* wheelName(uint8_t outcome) {
+  return outcome < WHEEL_SECTORS ? WHEEL[outcome].name : "?";
+}
+
+void drawDigit(Frame& f, uint8_t digit, int8_t x, int8_t y, uint32_t color) {
+  if (digit > 9) return;
+  for (int8_t row = 0; row < 5; row++) {
+    for (int8_t col = 0; col < 3; col++) {
+      if (!(FONT[digit][row] & (4 >> col))) continue;
+      const int8_t px = x + col, py = y + row;
+      if (px >= 0 && px < FRONT_W && py >= 0 && py < FRONT_W) f.front[px + py * FRONT_W] = color;
+    }
+  }
+}
+
+void drawNumber(Frame& f, uint8_t value, uint32_t color, bool point) {
+  if (value > 99) value = 99;
+  // Digits at columns 0 and 4; with a decimal point at column 3 the second digit moves to 5.
+  const int8_t right = point ? 5 : 4;
+  drawDigit(f, value / 10, 0, 1, color);
+  drawDigit(f, value % 10, right, 1, color);
+  if (point) f.front[3 + 5 * FRONT_W] = color;
+}
+
+void drawIcon(Frame& f, const uint8_t rows[8], uint32_t color) {
+  for (uint8_t y = 0; y < 8; y++)
+    for (uint8_t x = 0; x < 8; x++)
+      if (rows[y] & (0x80 >> x)) f.front[x + y * FRONT_W] = color;
+}
+
+void fillBar(Frame& f, uint8_t side, uint8_t level, uint32_t color) {
+  if (side > 1) return;
+  const uint16_t n = (uint16_t(level) * BAR_N + 127) / 255;
+  for (uint8_t i = 0; i < n && i < BAR_N; i++) f.bar[side][i] = color;
+}
+
+void Engine::begin(uint32_t seed) {
+  rng = seed ? seed : 0x2027u;
+  state = State::Idle;
+}
+
+uint32_t Engine::random(uint32_t n) {
+  rng ^= rng << 13;
+  rng ^= rng >> 17;
+  rng ^= rng << 5;
+  return n ? rng % n : 0;
+}
+
+uint8_t Engine::takePresetRequest() {
+  const uint8_t p = presetRequest;
+  presetRequest = 0;
+  return p;
+}
+
+void Engine::abort() {
+  state = State::Idle;
+}
+
+void Engine::enter(State s, uint32_t now) {
+  state = s;
+  since = now;
+  lastInput = now;
+  // A button still held from the previous screen must be released before it counts again.
+  for (uint8_t b = 0; b < 2; b++) {
+    if (down[b]) {
+      stale[b] = true;
+      longFired[b] = true;
+    }
+  }
+  if (s == State::Play) startGame(now);
+}
+
+void Engine::setPhase(uint8_t p, uint32_t now) {
+  phase = p;
+  phaseAt = now;
+}
+
+void Engine::startGame(uint32_t now) {
+  setPhase(0, now);
+  target = 0;
+  count[0] = count[1] = 0;
+  mark[0] = mark[1] = 0;
+  points[0] = points[1] = 0;
+  players = 0;
+  tries = 0;
+  score = 0;
+  winner = -1;
+  outcome = 0;
+  taps[0].clear();
+  taps[1].clear();
+  switch (game) {
+    case Game::HeartMatch: target = 60000UL / (70 + random(71)); break;
+    case Game::Reaction: target = REACTION_MIN_MS + random(REACTION_MAX_MS); break;
+    default: break;
+  }
+}
+
+void Engine::finish(int16_t value, int8_t win, uint32_t now) {
+  score = value;
+  winner = win;
+  enter(State::Result, now);
+}
+
+void Engine::press(uint8_t btn, bool isDown, uint32_t now) {
+  if (btn > 1 || isDown == down[btn]) return;
+  lastInput = now;
+  down[btn] = isDown;
+  if (isDown) {
+    downAt[btn] = now;
+    longFired[btn] = false;
+    stale[btn] = false;
+    onDown(btn, now);
+    return;
+  }
+  if (stale[btn]) {
+    stale[btn] = false;
+    return;
+  }
+  onUp(btn, now);
+  if (!longFired[btn]) onShort(btn, now);
+}
+
+void Engine::tick(uint32_t now) {
+  for (uint8_t b = 0; b < 2; b++) {
+    if (down[b] && !longFired[b] && now - downAt[b] >= LONG_MS) {
+      longFired[b] = true;
+      onLong(b, now);
+    }
+  }
+  switch (state) {
+    case State::Idle: break;
+    case State::Menu:
+      if (now - lastInput >= MENU_TIMEOUT_MS) enter(State::Idle, now);
+      break;
+    case State::Intro:
+      if (now - since >= INTRO_MS) enter(State::Play, now);
+      break;
+    case State::Play:
+      if (now - lastInput >= PLAY_TIMEOUT_MS) enter(State::Idle, now);
+      else playTick(now);
+      break;
+    case State::Result:
+      if (now - lastInput >= RESULT_TIMEOUT_MS) enter(State::Idle, now);
+      break;
+  }
+}
+
+void Engine::onShort(uint8_t btn, uint32_t now) {
+  if (state == State::Menu) {
+    const uint8_t n = uint8_t(Game::Count);
+    game = Game((uint8_t(game) + (btn ? 1 : n - 1)) % n);
+  } else if (state == State::Result && now - since >= RESULT_DEAD_MS) {
+    enter(btn ? State::Menu : State::Intro, now);
+  }
+}
+
+void Engine::onLong(uint8_t btn, uint32_t now) {
+  switch (state) {
+    case State::Idle:
+      if (btn == 0) enter(State::Menu, now);
+      break;
+    case State::Menu:
+      enter(btn == 0 ? State::Intro : State::Idle, now);
+      break;
+    case State::Result:
+      if (btn == 1) enter(State::Idle, now);
+      break;
+    default: break;
+  }
+}
+
+void Engine::onDown(uint8_t btn, uint32_t now) {
+  if (state != State::Play) return;
+  const uint8_t bit = uint8_t(1u << btn);
+  switch (game) {
+    case Game::HeartMatch:
+      if (phase == 1) {
+        taps[btn].tap(now);
+        count[btn]++;
+        mark[btn] = now;
+        players |= bit;
+      }
+      break;
+    case Game::Reaction:
+      if (phase == 0) finish(-1, int8_t(1 - btn), now);   // false start
+      else finish(int16_t((now - phaseAt) / 10 > 99 ? 99 : (now - phaseAt) / 10), int8_t(btn), now);
+      break;
+    case Game::Sprint:
+      if (phase == 1) {
+        count[btn]++;
+        players |= bit;
+      }
+      break;
+    case Game::Defib:
+      if (phase == 0 && !count[0]) {
+        count[0] = 1;          // charging
+        mark[0] = now;
+        outcome = btn;
+      }
+      break;
+    case Game::Wheel:
+      if (phase == 0) {
+        mark[0] = (now / 60) % RING_N;
+        target = RING_N * 3 + random(RING_N);
+        setPhase(1, now);
+      }
+      break;
+    default: break;
+  }
+}
+
+void Engine::onUp(uint8_t btn, uint32_t now) {
+  if (state != State::Play) return;
+  if (game == Game::Defib && phase == 0 && count[0] && btn == outcome) {
+    const uint8_t level = triangle(now - mark[0], DEFIB_PERIOD_MS);
+    count[0] = 0;
+    if (level >= DEFIB_ZONE_LO && level <= DEFIB_ZONE_HI) {
+      setPhase(2, now);
+    } else if (++tries >= DEFIB_TRIES) {
+      finish(0, -1, now);
+    } else {
+      setPhase(1, now);
+    }
+  }
+}
+
+void Engine::playTick(uint32_t now) {
+  const uint32_t t = now - phaseAt;
+  const uint8_t heldMask = uint8_t((held(0) ? 1 : 0) | (held(1) ? 2 : 0));
+  switch (game) {
+    case Game::Love:
+      if (phase == 0) {
+        bool ready = heldMask != 0;
+        for (uint8_t b = 0; b < 2; b++)
+          if (held(b) && now - downAt[b] < LOVE_HOLD_MS) ready = false;
+        if (ready) {
+          players = heldMask;
+          setPhase(1, now);
+        }
+      } else {
+        players |= heldMask;
+        if (!heldMask) {
+          setPhase(0, now);
+        } else if (t >= LOVE_MEASURE_MS) {
+          int16_t s = int16_t(30 + random(70));
+          if (players == 3) s = int16_t(s + random(10));
+          if (random(12) == 0) s = 100;
+          finish(s > 100 ? 100 : s, -1, now);
+        }
+      }
+      break;
+
+    case Game::Alcohol:
+      if (phase == 0) {
+        for (uint8_t b = 0; b < 2; b++) {
+          if (held(b) && now - downAt[b] >= 200) {
+            outcome = b;
+            setPhase(1, now);
+            break;
+          }
+        }
+      } else if (phase == 1) {
+        if (!held(outcome)) {
+          setPhase(2, now);   // released too early
+        } else if (t >= ALCOHOL_BLOW_MS) {
+          const uint32_t r = random(100);
+          int16_t v;
+          if (r < 20) v = int16_t(random(5));
+          else if (r < 70) v = int16_t(5 + random(10));
+          else if (r < 95) v = int16_t(15 + random(10));
+          else v = int16_t(25 + random(11));
+          finish(v, -1, now);
+        }
+      } else if (t >= SHORT_FLASH_MS) {
+        setPhase(0, now);
+      }
+      break;
+
+    case Game::HeartMatch:
+      if (phase == 0) {
+        if (t >= 4 * target) setPhase(1, now);
+      } else if (t >= 8 * target + 1500) {
+        const uint16_t want = uint16_t((60000UL + target / 2) / target);
+        for (uint8_t b = 0; b < 2; b++) {
+          if (!taps[b].active()) continue;
+          const int16_t diff = int16_t(taps[b].bpm()) - int16_t(want);
+          const int16_t s = int16_t(100 - 4 * (diff < 0 ? -diff : diff));
+          points[b] = s < 0 ? 0 : s;
+        }
+        int8_t win = -1;
+        if (players == 3 && points[0] != points[1]) win = points[0] > points[1] ? 0 : 1;
+        finish(points[0] > points[1] ? points[0] : points[1], win, now);
+      }
+      break;
+
+    case Game::Reaction:
+      if (phase == 0 && t >= target) setPhase(1, now);
+      else if (phase == 1 && t >= 3000) finish(-2, -1, now);   // nobody pressed
+      break;
+
+    case Game::Sprint:
+      if (phase == 0 && t >= SPRINT_COUNTDOWN_MS) {
+        setPhase(1, now);
+      } else if (phase == 1 && t >= SPRINT_MS) {
+        points[0] = int16_t(count[0]);
+        points[1] = int16_t(count[1]);
+        int8_t win = -1;
+        if (players == 3 && count[0] != count[1]) win = count[0] > count[1] ? 0 : 1;
+        finish(int16_t(count[0] > count[1] ? count[0] : count[1]), win, now);
+      }
+      break;
+
+    case Game::Defib:
+      if (phase == 1 && t >= SHORT_FLASH_MS) {
+        setPhase(0, now);
+      } else if (phase == 2 && t >= SHOCK_MS) {
+        presetRequest = DEFIB_PRESET;
+        score = 1;
+        enter(State::Idle, now);
+      }
+      break;
+
+    case Game::Wheel:
+      if (phase == 1 && t >= SPIN_MS) {
+        outcome = uint8_t(wheelPos(mark[0], target, t) / (RING_N / WHEEL_SECTORS));
+        finish(outcome, -1, now);
+      }
+      break;
+
+    default: break;
+  }
+}
+
+void Engine::render(uint32_t now, Frame& f) const {
+  for (uint8_t i = 0; i < FRONT_N; i++) f.front[i] = 0;
+  for (uint8_t s = 0; s < 2; s++)
+    for (uint8_t i = 0; i < BAR_N; i++) f.bar[s][i] = 0;
+  for (uint8_t i = 0; i < RING_N; i++) f.ring[i] = 0;
+  for (uint8_t i = 0; i < TOP_N; i++) f.top[i] = 0;
+  f.flash = false;
+  f.frontOn = state != State::Idle;
+  switch (state) {
+    case State::Idle: break;
+    case State::Menu: renderMenu(now, f); break;
+    case State::Intro: {
+      const GameInfo& g = GAMES[uint8_t(game)];
+      drawIcon(f, g.icon, ((now - since) / 100) % 2 ? C_WHITE : g.color);
+      break;
+    }
+    case State::Play: renderPlay(now, f); break;
+    case State::Result: renderResult(now, f); break;
+  }
+}
+
+void Engine::renderMenu(uint32_t now, Frame& f) const {
+  const GameInfo& g = GAMES[uint8_t(game)];
+  drawIcon(f, g.icon, scale(g.color, uint8_t(160 + triangle(now, 1600) * 95 / 255)));
+  for (uint8_t i = 0; i < uint8_t(Game::Count); i++)
+    f.top[i * 2] = i == uint8_t(game) ? g.color : rgb(25, 25, 25);
+}
+
+void Engine::renderPlay(uint32_t now, Frame& f) const {
+  const uint32_t t = now - phaseAt;
+  switch (game) {
+    case Game::Love:
+      if (phase == 0) {
+        drawIcon(f, ICON_HEART_LINE, scale(C_PINK, uint8_t(80 + triangle(now, 1000) * 175 / 255)));
+        for (uint8_t b = 0; b < 2; b++)
+          if (held(b)) fillBar(f, b, 60, PLAYER[b]);
+      } else {
+        const uint8_t progress = uint8_t(t >= LOVE_MEASURE_MS ? 255 : t * 255 / LOVE_MEASURE_MS);
+        drawIcon(f, ICON_HEART_LINE, C_PINK);
+        const uint8_t rows = uint8_t(progress * 8 / 255);
+        for (uint8_t y = 8 - rows; y < 8; y++)
+          for (uint8_t x = 0; x < 8; x++)
+            if (ICON_HEART[y] & (0x80 >> x)) f.front[x + y * FRONT_W] = C_PINK;
+        for (uint8_t b = 0; b < 2; b++) {
+          if (!(players & (1 << b))) continue;
+          const uint8_t wobble = uint8_t(hash(now / 90 + b * 7919) % 256);
+          fillBar(f, b, uint8_t((wobble * (64 + progress / 2)) / 255 + progress / 3), C_PINK);
+        }
+      }
+      break;
+
+    case Game::Alcohol:
+      if (phase == 0) {
+        drawIcon(f, ICON_MUG, scale(rgb(255, 150, 0), uint8_t(80 + triangle(now, 1000) * 175 / 255)));
+      } else if (phase == 1) {
+        const uint8_t progress = uint8_t(t >= ALCOHOL_BLOW_MS ? 255 : t * 255 / ALCOHOL_BLOW_MS);
+        drawIcon(f, ICON_MUG, rgb(80, 50, 0));
+        const uint8_t rows = uint8_t(progress * 7 / 255);
+        for (uint8_t y = 7 - rows; y < 7; y++)
+          for (uint8_t x = 0; x < 8; x++)
+            if (ICON_MUG[y] & (0x80 >> x)) f.front[x + y * FRONT_W] = y == 7 - rows ? C_WHITE : rgb(255, 150, 0);
+        const uint8_t wobble = uint8_t(hash(now / 70) % 40);
+        const uint8_t level = uint8_t(progress > wobble ? progress - wobble : 0);
+        fillBar(f, outcome, level, alcoholColor(uint8_t(level * 35 / 255)));
+      } else {
+        drawIcon(f, ICON_X, C_RED);
+      }
+      break;
+
+    case Game::HeartMatch:
+      if (phase == 0) {
+        const bool beat = t % target < target * 3 / 10;
+        drawIcon(f, ICON_HEART, beat ? C_RED : rgb(30, 0, 0));
+        const uint8_t beats = uint8_t(t / target);
+        for (uint8_t i = 0; i <= beats && i < 4; i++) f.top[1 + i * 3] = C_RED;
+      } else {
+        drawIcon(f, ICON_HEART_LINE, rgb(60, 0, 0));
+        for (uint8_t b = 0; b < 2; b++) {
+          if (mark[b] && now - mark[b] < 150) {
+            for (uint8_t y = 0; y < 8; y++)
+              for (uint8_t x = b * 4; x < b * 4 + 4; x++)
+                if (ICON_HEART[y] & (0x80 >> x)) f.front[x + y * FRONT_W] = PLAYER[b];
+          }
+          fillBar(f, b, uint8_t(count[b] > 8 ? 255 : count[b] * 255 / 8), PLAYER[b]);
+        }
+        const uint32_t total = 8 * target + 1500;
+        fillRing(f, uint8_t(t >= total ? 0 : 255 - t * 255 / total), rgb(40, 0, 0));
+      }
+      break;
+
+    case Game::Reaction:
+      if (phase == 0) {
+        const uint32_t c = scale(C_RED, uint8_t(100 + triangle(now, 600) * 155 / 255));
+        f.front[27] = f.front[28] = f.front[35] = f.front[36] = c;
+      } else {
+        for (uint8_t i = 0; i < FRONT_N; i++) f.front[i] = C_GREEN;
+        fillRing(f, 255, C_GREEN);
+      }
+      break;
+
+    case Game::Sprint:
+      if (phase == 0) {
+        const uint8_t left = uint8_t(3 - t / 1000);
+        drawDigit(f, left, 2, 1, C_WHITE);
+      } else {
+        const uint16_t best = count[0] > count[1] ? count[0] : count[1];
+        const uint32_t c = count[0] == count[1] ? C_WHITE : PLAYER[count[0] > count[1] ? 0 : 1];
+        drawNumber(f, uint8_t(best > 99 ? 99 : best), c);
+        for (uint8_t b = 0; b < 2; b++)
+          fillBar(f, b, uint8_t(count[b] >= SPRINT_FULL ? 255 : count[b] * 255 / SPRINT_FULL), PLAYER[b]);
+        fillRing(f, uint8_t(t >= SPRINT_MS ? 0 : 255 - t * 255 / SPRINT_MS), rgb(60, 60, 60));
+      }
+      break;
+
+    case Game::Defib:
+      if (phase == 0) {
+        for (uint8_t x = 0; x < 8; x++) f.front[x + 4 * FRONT_W] = C_RED;
+        const uint8_t lo = uint8_t(DEFIB_ZONE_LO * BAR_N / 256), hi = uint8_t(DEFIB_ZONE_HI * BAR_N / 256);
+        const uint8_t level = count[0] ? triangle(now - mark[0], DEFIB_PERIOD_MS) : 0;
+        for (uint8_t b = 0; b < 2; b++) {
+          fillBar(f, b, level, rgb(255, 255, 120));
+          for (uint8_t i = lo; i <= hi; i++) f.bar[b][i] = f.bar[b][i] ? C_GREEN : rgb(0, 50, 0);
+        }
+        for (uint8_t i = 0; i < DEFIB_TRIES - tries; i++) f.top[5 + i] = C_RED;
+      } else if (phase == 1) {
+        drawIcon(f, ICON_X, C_RED);
+      } else {
+        f.flash = true;
+      }
+      break;
+
+    case Game::Wheel: {
+      for (uint8_t i = 0; i < RING_N; i++)
+        f.ring[i] = scale(WHEEL[i / (RING_N / WHEEL_SECTORS)].color, 50);
+      const uint16_t pos = phase == 0 ? uint16_t((now / 60) % RING_N) : wheelPos(mark[0], target, t);
+      for (uint8_t k = 0; k < 4; k++)
+        f.ring[(pos + RING_N - k) % RING_N] = scale(C_WHITE, uint8_t(255 - k * 60));
+      drawIcon(f, ICON_WHEEL, phase == 0 ? scale(GAMES[uint8_t(Game::Wheel)].color, uint8_t(80 + triangle(now, 1000) * 175 / 255))
+                                          : WHEEL[pos / (RING_N / WHEEL_SECTORS)].color);
+      break;
+    }
+
+    default: break;
+  }
+}
+
+void Engine::renderResult(uint32_t now, Frame& f) const {
+  const bool blink = ((now - since) / 300) % 2 == 0;
+  const uint32_t winColor = winner >= 0 ? PLAYER[winner] : C_PINK;
+  switch (game) {
+    case Game::Love:
+      if (score >= 100) {
+        drawIcon(f, ICON_HEART, blink ? C_PINK : C_RED);
+      } else {
+        drawNumber(f, uint8_t(score), C_PINK);
+      }
+      for (uint8_t b = 0; b < 2; b++)
+        if (players & (1 << b)) fillBar(f, b, uint8_t(score * 255 / 100), C_PINK);
+      fillRing(f, uint8_t(score * 255 / 100), C_PINK);
+      break;
+
+    case Game::Alcohol: {
+      const uint32_t c = alcoholColor(uint8_t(score));
+      drawNumber(f, uint8_t(score), c, true);
+      fillBar(f, outcome, uint8_t(score * 255 / 35), c);
+      break;
+    }
+
+    case Game::HeartMatch:
+    case Game::Sprint:
+      if (game == Game::HeartMatch && score >= 100) drawIcon(f, ICON_HEART, blink ? winColor : C_RED);
+      else drawNumber(f, uint8_t(score), winColor);
+      for (uint8_t b = 0; b < 2; b++) {
+        const int16_t p = points[b];
+        const uint8_t level = game == Game::Sprint ? uint8_t(p >= SPRINT_FULL ? 255 : p * 255 / SPRINT_FULL)
+                                                   : uint8_t(p * 255 / 100);
+        if (winner < 0 || winner == b || blink) fillBar(f, b, level, PLAYER[b]);
+        else fillBar(f, b, level, scale(PLAYER[b], 60));
+      }
+      break;
+
+    case Game::Reaction:
+      if (score < 0) drawIcon(f, ICON_X, C_RED);
+      else drawNumber(f, uint8_t(score), winColor);
+      if (winner >= 0) fillBar(f, uint8_t(winner), blink ? 255 : 160, winColor);
+      break;
+
+    case Game::Defib:
+      for (uint8_t x = 0; x < 8; x++) f.front[x + 4 * FRONT_W] = C_RED;
+      break;
+
+    case Game::Wheel: {
+      const WheelInfo& w = WHEEL[outcome % WHEEL_SECTORS];
+      drawIcon(f, w.icon, w.color);
+      const uint8_t per = RING_N / WHEEL_SECTORS;
+      if (blink)
+        for (uint8_t i = 0; i < per; i++) f.ring[outcome * per + i] = w.color;
+      break;
+    }
+
+    default: break;
+  }
+}
+
+}  // namespace games
+}  // namespace drlove

@@ -1,7 +1,32 @@
 #include "wled.h"
+#include "drlove_shared.h"
+
+namespace drlove {
+Shared shared;
+}
 
 namespace {
 uint8_t heartEffect = 255;
+
+// The beat all tempo-following visuals share: the tapped tempo when there is one, otherwise the
+// given period on the effect clock. t is the time since a beat; the beat falls on t % period == 0.
+struct BeatClock {
+  uint32_t period;
+  uint32_t t;
+};
+
+BeatClock beatClock(uint32_t fallbackPeriod) {
+  const drlove::TapTempo& tempo = drlove::shared.tempo;
+  if (tempo.active()) {
+    // strip.now - strip.timebase is the frame's millis(), the clock the taps were stamped with.
+    return {tempo.periodMs(), uint32_t(strip.now - strip.timebase) - tempo.anchorMs()};
+  }
+  return {fallbackPeriod, uint32_t(strip.now)};
+}
+
+uint32_t heartPeriodFromSpeed(uint8_t speed) {
+  return drlove::periodFromBpm(drlove::heartBpmFromSpeed(speed));
+}
 
 uint8_t heartPulse(unsigned phase, unsigned start, unsigned peak) {
   if (phase < start || phase >= start + 180) return 0;
@@ -25,7 +50,7 @@ constexpr int ECG_SUBSAMPLES = 8;
 
 // No colour mixing: each pixel shows one layer. The heart is on top only while it is lit at
 // least as bright as the "Heart on top from" slider; dimmed, it falls behind the line.
-void drawEcgLine(unsigned period, const uint8_t* heart, uint8_t heartLight, bool flat) {
+void drawEcgLine(const BeatClock& beat, const uint8_t* heart, uint8_t heartLight, bool flat) {
   const int width = SEGMENT.vWidth();
   const int height = SEGMENT.vHeight();
   const uint32_t color = SEGCOLOR(1) ? SEGCOLOR(1) : RGBW32(0, 255, 0, 0);
@@ -36,8 +61,8 @@ void drawEcgLine(unsigned period, const uint8_t* heart, uint8_t heartLight, bool
     for (int x = 0; x < width; x++) SEGMENT.setPixelColorXY(x, base, color);
     return;
   }
-  const long now = strip.now;
-  const long p = period;
+  const long now = long(beat.t % beat.period);
+  const long p = beat.period;
   int previous = -1;
   for (int x = 0; x < width; x++) {
     // Sample the column's whole time slice so the narrow QRS spike is never skipped.
@@ -67,10 +92,9 @@ constexpr uint32_t FLATLINE_FADE_MS = 1500;
 void mode_dr_love_heart() {
   // All participating segments use the main segment's tempo and the same frame clock.
   const Segment& main = strip.getMainSegment();
-  const unsigned speed = main.mode == heartEffect ? main.speed : SEGMENT.speed;
-  const unsigned bpm = 40 + (speed * 160 + 127) / 255;
-  const unsigned period = 60000 / bpm;
-  const unsigned phase = (strip.now % period) * 1000 / period;
+  const uint8_t speed = main.mode == heartEffect ? main.speed : SEGMENT.speed;
+  const BeatClock beat = beatClock(heartPeriodFromSpeed(speed));
+  const unsigned phase = (beat.t % beat.period) * 1000 / beat.period;
   uint8_t pulse = std::max(heartPulse(phase, 0, 255), heartPulse(phase, 240, 200));
   uint8_t light = 24 + unsigned(pulse) * 231 / 255;
 
@@ -104,11 +128,33 @@ void mode_dr_love_heart() {
       SEGMENT.setPixelColorXY(x, y, (row & (0x80 >> (x * 8 / width))) ? color : BLACK);
     }
   }
-  if (SEGMENT.check1 || flat) drawEcgLine(period, heart, light, flat);
+  if (SEGMENT.check1 || flat) drawEcgLine(beat, heart, light, flat);
 }
 
 static const char heartEffectData[] PROGMEM =
   "Dr Love Heart@Heart rate (40-200 BPM),,Heart on top from,,,ECG line,ECG line always in front,Flatline;Heart,ECG line;;12;sx=51,c1=70,o1=0,o2=0,o3=0,m12=0";
+
+// True when the effect shows a speed slider: fxdata without '@' uses the default sliders,
+// an empty first field hides it.
+bool effectHasSpeed(uint8_t mode) {
+  if (mode == 0 || mode == heartEffect) return false;  // Solid; the heart follows the tempo itself
+  const char* data = strip.getModeData(mode);
+  const char* at = data ? strchr(data, '@') : nullptr;  // fxdata lives in addressable flash on ESP32
+  if (!at) return true;
+  const char c = at[1];
+  return c != '\0' && c != ',' && c != ';';
+}
+
+// Short brightness peak on the beat: 0..255, fast attack, slower decay.
+uint8_t beatEnvelope(unsigned phase) {
+  if (phase < 30) return 255 * phase / 30;
+  if (phase < 280) return 255 * (280 - phase) / 250;
+  return 0;
+}
+
+constexpr uint8_t MAX_TEMPO_SEGMENTS = 16;
+constexpr uint8_t MAX_PULSE_PRESETS = 16;
+constexpr uint8_t PULSE_FLOOR = 120;  // brightness between beats while pulsing
 }
 
 // Dr Love – Carnaval 2027 basis-usermod
@@ -126,6 +172,91 @@ class DrLoveCore : public Usermod {
     bool lastVirtualHandled = false;
     static const char _name[];
     static const char _enabled[];
+
+    // tempo
+    uint8_t refBpm = 120;            // reference for presets without a Dr Love heart
+    bool scaleSpeeds = true;
+    uint8_t pulsePresets[MAX_PULSE_PRESETS] = {};
+    uint8_t pulseCount = 0;
+    uint8_t seenPreset = 0;
+    uint8_t activePreset = 0;        // last preset loaded, excluding the flash preset
+    uint32_t refPeriod = 500;        // the preset's own beat
+    uint32_t appliedGeneration = 0;
+    bool tempoWasActive = false;
+    uint8_t baseSpeed[MAX_TEMPO_SEGMENTS] = {};
+    uint8_t shownSpeed[MAX_TEMPO_SEGMENTS] = {};  // what we last wrote; anything else is a user change
+    bool scaled[MAX_TEMPO_SEGMENTS] = {};
+
+    bool pulseFor(uint8_t preset) const {
+      for (uint8_t i = 0; i < pulseCount; i++) if (pulsePresets[i] == preset) return true;
+      return false;
+    }
+
+    bool pulseActive() const {
+      return enabled && activePreset && currentPreset != drlove::shared.flashPreset && pulseFor(activePreset) &&
+             !drlove::shared.gameActive;
+    }
+
+    uint32_t presetPeriod() const {
+      const Segment& main = strip.getMainSegment();
+      if (main.isActive() && main.mode == heartEffect) return heartPeriodFromSpeed(main.speed);
+      for (unsigned i = 0; i < strip.getSegmentsNum(); i++) {
+        const Segment& seg = strip.getSegment(i);
+        if (seg.isActive() && seg.mode == heartEffect) return heartPeriodFromSpeed(seg.speed);
+      }
+      return refPeriod;
+    }
+
+    // Put the preset's own speeds back where we scaled them and the preset did not set new ones.
+    void unscaleAll() {
+      const unsigned n = std::min<unsigned>(strip.getSegmentsNum(), MAX_TEMPO_SEGMENTS);
+      for (unsigned i = 0; i < n; i++) {
+        Segment& seg = strip.getSegment(i);
+        if (scaled[i] && seg.speed == shownSpeed[i]) seg.speed = baseSpeed[i];
+        scaled[i] = false;
+      }
+    }
+
+    void onPresetLoaded(uint8_t preset) {
+      drlove::shared.presetLoads++;
+      const bool flash = preset == drlove::shared.flashPreset;
+      const bool restore = preset == drlove::shared.restorePreset;
+      drlove::shared.restorePreset = 0;
+      if (!flash) activePreset = preset;
+      if (!flash && !restore && drlove::shared.tempo.active()) drlove::shared.tempo.clear();
+      for (bool& s : scaled) s = false;  // the preset set fresh speeds: they are the new base
+      refPeriod = drlove::periodFromBpm(refBpm);
+      refPeriod = presetPeriod();  // the heart's own rate when the preset has one
+      appliedGeneration = drlove::shared.tempo.generation() - 1;  // rescale on the next loop
+    }
+
+    // Scale every speed slider by tapped/preset tempo; follow slider moves made meanwhile.
+    void updateSpeeds() {
+      const drlove::TapTempo& tempo = drlove::shared.tempo;
+      const bool active = enabled && scaleSpeeds && tempo.active();
+      if (!active) {
+        if (tempoWasActive) unscaleAll();
+        tempoWasActive = false;
+        return;
+      }
+      tempoWasActive = true;
+      bool changed = false;
+      const unsigned n = std::min<unsigned>(strip.getSegmentsNum(), MAX_TEMPO_SEGMENTS);
+      for (unsigned i = 0; i < n; i++) {
+        Segment& seg = strip.getSegment(i);
+        if (!seg.isActive() || !effectHasSpeed(seg.mode)) { scaled[i] = false; continue; }
+        if (!scaled[i]) baseSpeed[i] = seg.speed;
+        else if (seg.speed != shownSpeed[i]) baseSpeed[i] = drlove::unscaleSpeed(seg.speed, tempo.periodMs(), refPeriod);
+        else if (appliedGeneration == tempo.generation()) continue;
+        const uint8_t target = drlove::scaleSpeed(baseSpeed[i], tempo.periodMs(), refPeriod);
+        if (target != seg.speed) changed = true;
+        seg.speed = target;
+        shownSpeed[i] = target;
+        scaled[i] = true;
+      }
+      appliedGeneration = tempo.generation();
+      if (changed) interfaceUpdateCallMode = CALL_MODE_WS_SEND;  // sliders follow in the app
+    }
 
     #ifdef WLED_ENABLE_WEBSOCKETS
     AsyncWebSocket liveView{"/drlove/live"};
@@ -207,6 +338,7 @@ class DrLoveCore : public Usermod {
 
     void loop() override {
       handleApMdns();
+      updateSpeeds();
       #ifdef WLED_ENABLE_WEBSOCKETS
       const unsigned long now = millis();
       if (now - lastLiveTime < 40) return;
@@ -217,10 +349,38 @@ class DrLoveCore : public Usermod {
       #endif
     }
 
+    void onStateChange(uint8_t mode) override {
+      // A preset load ends with stateUpdated() while currentPreset holds it. Loading the same
+      // preset again first passes through 0, because applying its segments changes the state.
+      if (currentPreset && currentPreset != seenPreset) onPresetLoaded(currentPreset);
+      seenPreset = currentPreset;
+    }
+
+    void handleOverlayDraw() override {
+      if (!pulseActive() || !bri) return;
+      const BeatClock beat = beatClock(presetPeriod());
+      const uint8_t env = beatEnvelope((beat.t % beat.period) * 1000 / beat.period);
+      const uint8_t level = PULSE_FLOOR + (255 - PULSE_FLOOR) * env / 255;
+      if (level == 255) return;
+      const unsigned length = strip.getLengthTotal();
+      for (unsigned i = 0; i < length; i++) {
+        const uint32_t c = strip.getPixelColorNoMap(i);
+        if (c) strip.setPixelColor(i, color_fade(c, level));
+      }
+    }
+
     void readFromJsonState(JsonObject& root) override {
       if (!enabled) return;
       JsonObject um = root[FPSTR(_name)];
-      if (um.isNull() || um["btn"].isNull()) return;
+      if (um.isNull()) return;
+      // {"DrLove":{"tap":true}} taps the tempo like AD; {"DrLove":{"tap":"reset"}} clears it.
+      if (!um["tap"].isNull()) {
+        const char* t = um["tap"].as<const char*>();
+        if (t && strcmp_P(t, PSTR("reset")) == 0) drlove::shared.tempo.clear();
+        else if (um["tap"].as<bool>() && bri) drlove::shared.tempo.tap(millis());
+        interfaceUpdateCallMode = CALL_MODE_WS_SEND;
+      }
+      if (um["btn"].isNull() || !um["down"].isNull()) return;
       int b = um["btn"] | -1;
       if (b < 0 || b > 255) return;
       const char* act = um["act"] | "short";
@@ -237,11 +397,25 @@ class DrLoveCore : public Usermod {
       arr.add(enabled ? F("actief") : F("uit"));
       JsonArray vp = user.createNestedArray(F("DrLove virtuele knoppen"));
       vp.add(virtualPresses);
+      JsonArray tempo = user.createNestedArray(F("DrLove tempo"));
+      if (drlove::shared.tempo.active()) {
+        tempo.add(drlove::shared.tempo.bpm());
+        tempo.add(F(" BPM (getikt)"));
+      } else {
+        tempo.add((60000UL + presetPeriod() / 2) / presetPeriod());
+        tempo.add(F(" BPM (preset)"));
+      }
     }
 
     void addToJsonState(JsonObject& root) override {
+      JsonObject me = root[FPSTR(_name)];
+      if (me.isNull()) me = root.createNestedObject(FPSTR(_name));
+      const drlove::TapTempo& tempo = drlove::shared.tempo;
+      me[F("tap")] = tempo.active();
+      me[F("bpm")] = tempo.active() ? tempo.bpm() : uint16_t((60000UL + presetPeriod() / 2) / presetPeriod());
+      me[F("pulse")] = pulseActive();
       if (lastVirtualButton < 0) return;
-      JsonObject last = root.createNestedObject(FPSTR(_name)).createNestedObject(F("last"));
+      JsonObject last = me.createNestedObject(F("last"));
       last[F("btn")] = lastVirtualButton;
       last[F("act")] = lastVirtualAction == 'l' ? F("long") : lastVirtualAction == 'd' ? F("double") : F("short");
       last[F("ok")] = lastVirtualHandled;
@@ -251,12 +425,26 @@ class DrLoveCore : public Usermod {
     void addToConfig(JsonObject& root) override {
       JsonObject top = root.createNestedObject(FPSTR(_name));
       top[FPSTR(_enabled)] = enabled;
+      top[F("refBpm")] = refBpm;
+      top[F("scaleSpeeds")] = scaleSpeeds;
+      JsonArray pulse = top.createNestedArray(F("pulse"));
+      for (uint8_t i = 0; i < pulseCount; i++) pulse.add(pulsePresets[i]);
     }
 
     bool readFromConfig(JsonObject& root) override {
       JsonObject top = root[FPSTR(_name)];
       bool configComplete = !top.isNull();
       configComplete &= getJsonValue(top[FPSTR(_enabled)], enabled, true);
+      configComplete &= getJsonValue(top[F("refBpm")], refBpm, (uint8_t)120);
+      refBpm = constrain(refBpm, drlove::TEMPO_MIN_BPM, drlove::TEMPO_MAX_BPM);
+      configComplete &= getJsonValue(top[F("scaleSpeeds")], scaleSpeeds, true);
+      JsonArray pulse = top[F("pulse")];
+      if (pulse.isNull()) configComplete = false;
+      pulseCount = 0;
+      for (JsonVariant v : pulse) {
+        const int ps = v | 0;
+        if (ps > 0 && ps < 251 && pulseCount < MAX_PULSE_PRESETS) pulsePresets[pulseCount++] = ps;
+      }
       return configComplete;
     }
 };
