@@ -19,6 +19,7 @@ type hubConfig struct {
 	burst      float64
 	globalRate float64 // commands per second to the ESP, all visitors together
 	maxHold    time.Duration
+	backupDir  string // backups before every write from the Beheer panel
 }
 
 type client struct {
@@ -50,6 +51,8 @@ type hub struct {
 	connected bool
 	global    *tokenBucket
 	meta      metaCache
+	palx      metaCache
+	writes    writeState
 }
 
 func newHub(cfg hubConfig) *hub {
@@ -61,6 +64,7 @@ func newHub(cfg hubConfig) *hub {
 		liveWake: make(chan struct{}, 1),
 		upstream: make(chan []byte, 64),
 		global:   newBucket(cfg.globalRate, cfg.globalRate*2),
+		writes:   writeState{dir: cfg.backupDir},
 	}
 }
 
@@ -332,7 +336,7 @@ func (h *hub) serveWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer conn.CloseNow()
-	conn.SetReadLimit(1024)
+	conn.SetReadLimit(maxCommandBytes)
 	c := h.addClient(h.clients, 32)
 	if c == nil {
 		conn.Close(websocket.StatusTryAgainLater, "te veel bezoekers")
@@ -398,7 +402,7 @@ func (h *hub) serveLive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer conn.CloseNow()
-	conn.SetReadLimit(1024)
+	conn.SetReadLimit(maxCommandBytes)
 	c := h.addClient(h.live, 2)
 	if c == nil {
 		conn.Close(websocket.StatusTryAgainLater, "te veel bezoekers")

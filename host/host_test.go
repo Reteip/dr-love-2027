@@ -1,8 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -25,9 +28,13 @@ func TestParseCommandAllowlist(t *testing.T) {
 		`{"DrLoveLadder":{"sim":{"ch":0,"btn":0}}}`: `{"DrLoveLadder":{"sim":{"ch":0,"btn":0}}}`,
 		`{"DrLoveLadder":{"sim":{"flash":1}}}`:      `{"DrLoveLadder":{"sim":{"flash":1}}}`,
 		`{"on":false}`:                              `{"on":false}`,
-		`{"ps":3}`:                                  `{"ps":3}`,
-		`{"bri":128}`:                               `{"bri":128}`,
-		`{"seg":{"fx":9,"pal":2,"sx":10,"ix":200,"col":[[255,0,0],[0,0,0]]}}`: `{"seg":{"col":[[255,0,0],[0,0,0]],"fx":9,"ix":200,"pal":2,"sx":10}}`,
+		`{"ps":3}`:                                  `{"ps":3,"v":true}`,
+		`{"bri":128}`:                               `{"bri":128,"v":true}`,
+		`{"seg":{"fx":9,"pal":2,"sx":10,"ix":200,"col":[[255,0,0],[0,0,0]]}}`: `{"seg":{"col":[[255,0,0],[0,0,0]],"fx":9,"ix":200,"pal":2,"sx":10},"v":true}`,
+		`{"seg":{"id":0,"fx":1}}`: `{"seg":{"fx":1,"id":0},"v":true}`,
+		`{"transition":7}`:        `{"transition":7,"v":true}`,
+		`{"seg":{"c1":1,"c2":2,"c3":3,"o1":true,"o2":false,"o3":true,"rev":true,"mi":false}}`: `{"seg":{"c1":1,"c2":2,"c3":3,"mi":false,"o1":true,"o2":false,"o3":true,"rev":true},"v":true}`,
+		`{"seg":[{"id":0,"sel":true},{"id":4,"on":false,"bri":0,"frz":true}]}`:                `{"seg":[{"id":0,"sel":true},{"bri":0,"frz":true,"id":4,"on":false}],"v":true}`,
 	}
 	for in, want := range ok {
 		if got := string(parseCommand([]byte(in)).wire()); got != want {
@@ -47,7 +54,9 @@ func TestParseCommandAllowlist(t *testing.T) {
 		`{"on":true,"ps":3}`,                         // anything extra
 		`{"rb":true}`, `{"psave":5}`, `{"pdel":5}`, `{"v":false}`, `{}`, `[]`, `nonsense`,
 		`{"ps":0}`, `{"ps":251}`, `{"ps":"3"}`, `{"bri":0}`, `{"bri":300}`, `{"nl":{"on":true}}`, `{"udpn":{"send":true}}`,
-		`{"seg":[{"fx":1}]}`, `{"seg":{"id":0,"fx":1}}`, `{"seg":{"fx":256}}`, `{"seg":{"col":[[1,2]]}}`, `{"seg":{}}`,
+		`{"seg":[{"fx":1}]}`, `{"seg":[]}`, `{"seg":[{"id":0}]}`, `{"seg":[{"id":32,"fx":1}]}`, `{"seg":{"fx":256}}`,
+		`{"seg":{"n":"x"}}`, `{"seg":{"set":4}}`, `{"seg":{"grp":2}}`, `{"seg":[{"id":1,"fx":1,"grp":2}]}`, `{"seg":{"on":"true"}}`,
+		`{"seg":{"stop":10}}`, `{"transition":256}`, `{"seg":[{"id":0,"fx":1},{"id":1,"len":3}]}`, `{"seg":{"col":[[1,2]]}}`, `{"seg":{}}`,
 		`{"seg":{"col":[[1,2,3],[1,2,3],[1,2,3],[1,2,3]]}}`, `{"seg":{"col":[[1,2,999]]}}`, `{"seg":{"fx":1,"start":0}}`,
 		`{"on":true,"on":false,"bri":255}`,
 		`{"on":true,"v":true}`,
@@ -256,7 +265,7 @@ func TestEndToEnd(t *testing.T) {
 	}
 	conn.Close(websocket.StatusNormalClosure, "")
 	waitFor(t, "disconnect releases the held ladder button", func() bool { return len(fw.received()) == 4 })
-	want := []string{`{"ps":3}`, `{"DrLove":{"btn":2,"act":"long"}}`, `{"DrLoveLadder":{"sim":{"ch":0,"btn":1}}}`,
+	want := []string{`{"ps":3,"v":true}`, `{"DrLove":{"btn":2,"act":"long"}}`, `{"DrLoveLadder":{"sim":{"ch":0,"btn":1}}}`,
 		`{"DrLoveLadder":{"sim":{"ch":0,"btn":0}}}`}
 	for i, w := range want {
 		if fw.received()[i] != w {
@@ -276,5 +285,161 @@ func TestBroadcastLatestDropsOldestFrame(t *testing.T) {
 	}
 	if a, b := (<-c.send).data[0], (<-c.send).data[0]; a != 4 || b != 5 {
 		t.Fatalf("got frames %d,%d, want 4,5", a, b)
+	}
+}
+
+// httpWled is a WLED that only speaks HTTP: presets.json, /json/cfg (GET and partial POST) and psave/pdel.
+type httpWled struct {
+	mu      sync.Mutex
+	presets map[string]map[string]any
+	ladder  map[string]any
+	posts   []string
+}
+
+func (f *httpWled) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	body, _ := io.ReadAll(r.Body)
+	if r.Method == http.MethodPost {
+		f.posts = append(f.posts, r.URL.Path+" "+string(body))
+	}
+	switch {
+	case r.URL.Path == "/json/eff":
+		w.Write([]byte(`["Solid","Blink"]`))
+	case r.URL.Path == "/json/pal":
+		w.Write([]byte(`["Default"]`))
+	case r.URL.Path == "/json/fxdata":
+		w.Write([]byte(`["","!,Duty cycle;!,!;!;01"]`))
+	case r.URL.Path == "/presets.json":
+		json.NewEncoder(w).Encode(f.presets)
+	case r.URL.Path == "/json/cfg" && r.Method == http.MethodGet:
+		json.NewEncoder(w).Encode(map[string]any{
+			"id": map[string]any{"name": "DrLove"}, "um": map[string]any{ladderUsermod: f.ladder, "DrLove": map[string]any{"enabled": true}},
+			"nw":    map[string]any{"espnow": true, "linked_remote": []any{"aabbccddeeff"}, "ins": []any{map[string]any{"ssid": "thuis", "pskl": 8}}},
+			"hw":    map[string]any{"led": map[string]any{"fps": 25, "rgbwm": 255, "total": 235, "ins": []any{}}},
+			"light": map[string]any{"gc": map[string]any{"bri": 1, "col": 2.2, "val": 2.2}, "tr": map[string]any{"dur": 7, "rpc": 5}},
+		})
+	case r.URL.Path == "/json/cfg":
+		var p struct {
+			Um map[string]map[string]any `json:"um"`
+		}
+		json.Unmarshal(body, &p)
+		f.ladder = p.Um[ladderUsermod]
+		w.Write([]byte(`{"success":true}`))
+	case r.URL.Path == "/json/state":
+		var p struct {
+			Psave, Pdel int
+			N           string
+		}
+		json.Unmarshal(body, &p)
+		if p.Psave > 0 {
+			f.presets[fmt.Sprint(p.Psave)] = map[string]any{"n": p.N}
+		}
+		delete(f.presets, fmt.Sprint(p.Pdel))
+		w.Write([]byte(`{"success":true}`))
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+func TestPresetAndMapWrites(t *testing.T) {
+	fw := &httpWled{
+		presets: map[string]map[string]any{"0": {}, "2": {"n": "Hart kort"}},
+		ladder: map[string]any{
+			"sternum": map[string]any{"k1": []any{2, 3, 4}, "k2": []any{13, 14, 15}},
+			"apex":    map[string]any{"k1": []any{16, 17, 18}, "k2": []any{19, 20, 21}, "k3": []any{22, 23, 24}},
+			"flash":   map[string]any{"preset": 30, "pin": -1},
+			"longMs":  700,
+		},
+	}
+	wled := httptest.NewServer(fw)
+	defer wled.Close()
+	web := t.TempDir()
+	os.MkdirAll(filepath.Join(web, "viewer"), 0o755)
+	os.WriteFile(filepath.Join(web, "viewer", "index.html"), []byte("viewer"), 0o644)
+	backups := filepath.Join(t.TempDir(), "backups")
+	h := newHub(hubConfig{wledHost: strings.TrimPrefix(wled.URL, "http://"), maxClients: 10, backupDir: backups})
+	srv := httptest.NewServer(routes(newAuth("geheim123", ""), h, web, "S"))
+	defer srv.Close()
+	jar, _ := cookiejar.New(nil)
+	browser := &http.Client{Jar: jar}
+	browser.PostForm(srv.URL+"/login", url.Values{"password": {"geheim123"}})
+
+	post := func(path, body, origin string) (int, meta) {
+		t.Helper()
+		req, _ := http.NewRequest("POST", srv.URL+path, bytes.NewBufferString(body))
+		req.Header.Set("Content-Type", "application/json")
+		if origin != "" {
+			req.Header.Set("Origin", origin)
+		}
+		resp, err := browser.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var m meta
+		json.NewDecoder(resp.Body).Decode(&m)
+		return resp.StatusCode, m
+	}
+
+	if code, _ := post("/drlove/preset", `{"action":"save","id":5,"name":"x"}`, ""); code != http.StatusForbidden {
+		t.Fatalf("no Origin: %d", code)
+	}
+	if code, _ := post("/drlove/preset", `{"action":"save","id":5,"name":"x"}`, "https://evil.example"); code != http.StatusForbidden {
+		t.Fatalf("foreign Origin: %d", code)
+	}
+	for _, bad := range []string{`{"action":"save","id":251,"name":"x"}`, `{"action":"save","id":5,"name":"  "}`,
+		`{"action":"save","id":5,"name":"` + strings.Repeat("a", 33) + `"}`, `{"action":"wipe","id":5}`} {
+		if code, _ := post("/drlove/preset", bad, srv.URL); code != http.StatusBadRequest {
+			t.Fatalf("%s: %d", bad, code)
+		}
+	}
+	code, m := post("/drlove/preset", `{"action":"save","id":5,"name":"Regen & spar\nkles"}`, srv.URL)
+	if code != http.StatusOK || len(m.Presets) != 2 || m.Presets[1] != (presetName{5, "Regen & sparkles"}) || len(m.FxData) != 2 {
+		t.Fatalf("save: %d %+v", code, m)
+	}
+	if code, m = post("/drlove/preset", `{"action":"delete","id":2}`, srv.URL); code != http.StatusOK || len(m.Presets) != 1 {
+		t.Fatalf("delete: %d %+v", code, m)
+	}
+
+	code, m = post("/drlove/map", `{"pad":"apex","btn":3,"act":1,"ps":5}`, srv.URL)
+	if code != http.StatusOK || m.Map == nil || m.Map.Apex[2] != [3]int{22, 5, 24} || m.Map.Sternum[0] != [3]int{2, 3, 4} {
+		t.Fatalf("map: %d %+v", code, m.Map)
+	}
+	if code, m = post("/drlove/map", `{"pad":"flash","ps":0}`, srv.URL); code != http.StatusOK || m.Map.Flash != 0 {
+		t.Fatalf("flash: %d %+v", code, m.Map)
+	}
+	for _, bad := range []string{`{"pad":"sternum","btn":3,"act":0,"ps":1}`, `{"pad":"apex","btn":1,"act":3,"ps":1}`,
+		`{"pad":"apex","btn":1,"act":0,"ps":251}`, `{"pad":"apex","btn":1,"act":0}`, `{"pad":"hw","btn":1,"act":0,"ps":1}`} {
+		if code, _ := post("/drlove/map", bad, srv.URL); code != http.StatusBadRequest {
+			t.Fatalf("%s: %d", bad, code)
+		}
+	}
+	wantPosts := []string{
+		`/json/state {"ib":true,"n":"Regen & sparkles","psave":5,"sb":true}`,
+		`/json/state {"pdel":2}`,
+		// the whole "um" plus the settings WLED would otherwise reset; only the one preset number differs
+		`/json/cfg {"hw":{"led":{"fps":25,"rgbwm":255}},"light":{"gc":{"bri":1,"col":2.2,"val":2.2},"tr":{"dur":7}},"nw":{"espnow":true,"linked_remote":["aabbccddeeff"]},"um":{"DrLove":{"enabled":true},"DrLove Ladder":{"apex":{"k1":[16,17,18],"k2":[19,20,21],"k3":[22,5,24]},"flash":{"pin":-1,"preset":30},"longMs":700,"sternum":{"k1":[2,3,4],"k2":[13,14,15]}}}}`,
+		`/json/cfg {"hw":{"led":{"fps":25,"rgbwm":255}},"light":{"gc":{"bri":1,"col":2.2,"val":2.2},"tr":{"dur":7}},"nw":{"espnow":true,"linked_remote":["aabbccddeeff"]},"um":{"DrLove":{"enabled":true},"DrLove Ladder":{"apex":{"k1":[16,17,18],"k2":[19,20,21],"k3":[22,5,24]},"flash":{"pin":-1,"preset":0},"longMs":700,"sternum":{"k1":[2,3,4],"k2":[13,14,15]}}}}`,
+	}
+	if strings.Join(fw.posts, "\n") != strings.Join(wantPosts, "\n") {
+		t.Fatalf("WLED got %q", fw.posts)
+	}
+
+	resp, _ := browser.Get(srv.URL + "/drlove/backups")
+	var files []string
+	json.NewDecoder(resp.Body).Decode(&files)
+	resp.Body.Close()
+	if len(files) != 4 || !strings.HasPrefix(files[0], "presets-") || !strings.HasPrefix(files[3], "cfg-") {
+		t.Fatalf("backups: %q", files)
+	}
+	resp, _ = browser.Get(srv.URL + "/drlove/backups/" + files[1]) // the first presets backup: before the save
+	b, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if !strings.Contains(string(b), "Hart kort") || strings.Contains(string(b), "sparkles") {
+		t.Fatalf("presets backup: %s", b)
+	}
+	if resp, _ = browser.Get(srv.URL + "/drlove/backups/..%2f..%2fetc%2fpasswd"); resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("traversal: %d", resp.StatusCode)
 	}
 }

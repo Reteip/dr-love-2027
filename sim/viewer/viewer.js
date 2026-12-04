@@ -49,8 +49,10 @@ const world = new THREE.Group();   // holds everything in Fusion coordinates (mm
 scene3.add(world);
 
 function resizeViewer() {
-  const left = innerWidth >= 640 ? $('panel').getBoundingClientRect().right + 10 : 0;
-  const width = innerWidth - left;
+  const wide = innerWidth >= 640;
+  const left = wide ? $('panel').getBoundingClientRect().right + 10 : 0;
+  const ap = $('adminpanel').getBoundingClientRect();
+  const width = innerWidth - left - (wide && ap.width ? innerWidth - ap.left + 10 : 0);
   renderer.domElement.style.position = 'absolute';
   renderer.domElement.style.left = `${left}px`;
   camera.aspect = width / innerHeight;
@@ -611,7 +613,7 @@ const UI_KEY = 'drlove.ui';
 const ui = (() => { try { return JSON.parse(localStorage.getItem(UI_KEY)) || {}; } catch { return {}; } })();
 ui.open ??= {}; ui.checks ??= {};
 // Phones start with the menu folded away; once someone chooses, that choice is remembered.
-ui.hidden ??= matchMedia('(max-width: 700px), (pointer: coarse) and (max-width: 1024px)').matches;
+ui.adminHidden ??= ui.hidden ??= matchMedia('(max-width: 700px), (pointer: coarse) and (max-width: 1024px)').matches;
 const saveUi = () => localStorage.setItem(UI_KEY, JSON.stringify(ui));
 
 function applyPanel() {
@@ -620,12 +622,19 @@ function applyPanel() {
   $('panel').classList.toggle('compact', !!ui.compact);
   $('compact').textContent = ui.compact ? '▸' : '▾';
   $('compact').title = ui.compact ? 'Alle opties tonen' : 'Alleen AED-bediening tonen';
+  $('adminpanel').classList.toggle('hidden', !adminOn || !!ui.adminHidden);
+  $('showadmin').classList.toggle('visible', adminOn && !!ui.adminHidden);
+  resizeViewer();
 }
+let adminOn = false;
+function toggleAdmin() { ui.adminHidden = !ui.adminHidden; saveUi(); applyPanel(); }
+$('hideadmin').onclick = toggleAdmin;
+$('showadmin').onclick = toggleAdmin;
 function togglePanel() { ui.hidden = !ui.hidden; saveUi(); applyPanel(); }
 $('hidepanel').onclick = togglePanel;
 $('showpanel').onclick = togglePanel;
 $('compact').onclick = () => { ui.compact = !ui.compact; saveUi(); applyPanel(); };
-document.querySelectorAll('#panel > details').forEach(d => {
+document.querySelectorAll('#panel > details, #adm-mapsec').forEach(d => {
   if (d.id in ui.open) d.open = ui.open[d.id];
   d.addEventListener('toggle', () => { ui.open[d.id] = d.open; saveUi(); });
 });
@@ -830,49 +839,189 @@ function updateAedState(st) {
   setAedStatus(parts.join('<br>'));
 }
 
-// ------------------------------------------------------------------ Beheer panel: only via the Dr Love host, which enforces the same limits
-// (presets, brightness, effect, palette, speed, intensity, colours) and serves the names from /drlove/meta.
-let adminOn = false, adminMeta = null;
+// ------------------------------------------------------------------ Beheer panel: only via the Dr Love host, which checks every message.
+// Live changes go over the websocket; saving/deleting presets and the button mapping are POSTs (the host backs up first).
+let adminMeta = null, lastAdminState = null, segSig = '', shownPs = 0;
 const ADM = id => $(`adm-${id}`);
 const hex = c => '#' + (c || [0, 0, 0]).map(v => v.toString(16).padStart(2, '0')).join('');
 const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const SET_COLORS = ['#666', '#c62828', '#2e7d32', '#1565c0', '#ef6c00', '#6a1b9a', '#00838f', '#827717'];
+const SLIDERS = [['sx', 'Snelheid'], ['ix', 'Intensiteit'], ['c1', 'Extra 1'], ['c2', 'Extra 2'], ['c3', 'Extra 3']];
+const COLOR_LABELS = ['Fx', 'Bg', 'Cs'];
+const MAP_ROWS = [['sternum', 1, 'STERNUM K1'], ['sternum', 2, 'STERNUM K2'], ['apex', 1, 'APEX K1'], ['apex', 2, 'APEX K2'], ['apex', 3, 'APEX K3']];
 
-function fillSelect(sel, items, keepFirst) {
-  sel.length = keepFirst ? 1 : 0;
+function fillSelect(sel, items, first) {
+  const v = sel.value;
+  sel.length = 0;
+  if (first) sel.add(new Option(first, ''));
   for (const { id, n } of items) sel.add(new Option(n, id));
+  sel.value = v;
+}
+const presetItems = () => (adminMeta?.presets || []).map(p => ({ id: p.id, n: `${p.id} · ${p.n}` }));
+const presetName = id => adminMeta?.presets.find(p => p.id === id)?.n;
+
+async function loadMeta(fresh) {
+  try {
+    const r = await fetch('/drlove/meta' + (fresh ? '?fresh' : ''), { cache: 'no-store' });
+    if (!r.ok) throw new Error(r.status);
+    applyMeta(await r.json());
+  } catch {
+    if (!adminMeta) applyMeta({ effects: [], palettes: [], fxdata: [], presets: [], map: null });
+  }
 }
 
-async function setAdmin(on) {
-  adminOn = on;
-  $('sec-admin').hidden = !on;
-  if (!on || adminMeta) return;
-  try {
-    const r = await fetch('/drlove/meta', { cache: 'no-store' });
-    if (!r.ok) throw new Error(r.status);
-    adminMeta = await r.json();
-  } catch {
-    adminMeta = { effects: [], palettes: [], presets: [] };
-  }
+function applyMeta(m) {
+  adminMeta = m;
   const named = list => (list || []).map((n, id) => ({ id, n })).filter(x => x.n && x.n !== 'RSVD' && x.n !== '-')
     .map(x => ({ id: x.id, n: x.n.split('@')[0] })).sort((a, b) => (a.id === 0 ? -1 : b.id === 0 ? 1 : a.n.localeCompare(b.n)));
-  fillSelect(ADM('fx'), named(adminMeta.effects));
-  fillSelect(ADM('pal'), named(adminMeta.palettes));
-  fillSelect(ADM('ps'), adminMeta.presets.map(p => ({ id: p.id, n: `${p.id} · ${p.n}` })), true);
+  fillSelect(ADM('fx'), named(m.effects));
+  fillSelect(ADM('pal'), named(m.palettes));
+  showPal();
+  fillSelect(ADM('ps'), presetItems(), '–');
+  renderMap();
   if (lastAdminState) updateAdmin(lastAdminState);
 }
 
-let lastAdminState = null;
+async function setAdmin(on) {
+  adminOn = !!on; applyPanel();
+  if (on && !palx) loadPalx();
+  if (on && !adminMeta) await loadMeta();
+}
+
+// While someone drags or types, incoming state must not move the control under their finger.
+const busy = el => document.activeElement === el || performance.now() - (el._t || 0) < 1500;
+$('sec-admin').addEventListener('input', e => { e.target._t = performance.now(); });
+const setVal = (el, v) => { if (v !== undefined && !busy(el)) el.value = v; };
+const setChk = (el, v) => { if (v !== undefined && !busy(el)) el.checked = !!v; };
+
+// The segment whose look the effect controls show: the first selected one (WLED applies changes to all selected).
+function focusSeg(st) {
+  const segs = st.seg || [];
+  return segs.find(s => s.sel) || segs.find(s => s.id === st.mainseg) || segs[0];
+}
+
 function updateAdmin(st) {
   lastAdminState = st;
   if (!adminOn) return;
-  const seg = st.seg?.[0], busy = el => document.activeElement === el;
-  const set = (el, v) => { if (v !== undefined && !busy(el)) el.value = v; };
-  set(ADM('ps'), st.ps > 0 ? String(st.ps) : '');
-  set(ADM('bri'), st.bri);
-  if (seg) {
-    set(ADM('fx'), seg.fx); set(ADM('pal'), seg.pal); set(ADM('sx'), seg.sx); set(ADM('ix'), seg.ix);
-    (seg.col || []).slice(0, 3).forEach((c, i) => set(ADM(`c${i}`), hex(c.slice(0, 3))));
+  if (!busy(ADM('ps'))) ADM('ps').value = st.ps > 0 && presetName(st.ps) ? String(st.ps) : '';
+  if (st.ps !== shownPs && st.ps > 0 && presetName(st.ps) && !busy(ADM('pname')) && !busy(ADM('pid'))) {
+    ADM('pname').value = presetName(st.ps); ADM('pid').value = st.ps;
   }
+  if (adminMeta) shownPs = st.ps;
+  setChk(ADM('on'), st.on);
+  setVal(ADM('bri'), st.bri);
+  setVal(ADM('tt'), st.transition);
+  ADM('ttv').textContent = `${(+ADM('tt').value / 10).toFixed(1)} s`;
+  renderSegs(st.seg || []);
+  const seg = focusSeg(st);
+  if (!seg) return;
+  const sel = (st.seg || []).filter(s => s.sel);
+  ADM('fxfor').textContent = sel.length > 1 ? `(${sel.length} segmenten)` : `(${seg.n || `segment ${seg.id}`})`;
+  setVal(ADM('fx'), seg.fx);
+  setVal(ADM('pal'), seg.pal);
+  renderFxControls(seg);
+  setChk(ADM('rev'), seg.rev);
+  setChk(ADM('mi'), seg.mi);
+}
+
+// ---- segments grouped by WLED "set", like the badges in the WLED app
+function renderSegs(segs) {
+  const sig = JSON.stringify(segs.map(s => [s.id, s.n, s.set]));
+  const box = ADM('segs');
+  if (sig !== segSig) {
+    segSig = sig;
+    const groups = new Map();
+    for (const s of segs) {
+      const k = s.set || 0;
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(s);
+    }
+    box.innerHTML = [...groups.keys()].sort((a, b) => a - b).map(k => {
+      const badge = `<span class="setb" style="background:${SET_COLORS[k % SET_COLORS.length]}">${k + 1}</span>`;
+      const rows = groups.get(k).map(s => `<div class="segrow" data-id="${s.id}">
+        <input type="checkbox" class="seg-sel" title="selecteren"><span>${esc(s.n || `Segment ${s.id}`)}</span>
+        <select class="seg-set" title="groep">${[0, 1, 2, 3].map(g => `<option value="${g}"${g === (s.set || 0) ? ' selected' : ''}>${g + 1}</option>`).join('')}</select>
+        <input type="checkbox" class="seg-on" title="aan/uit"><input type="range" class="seg-bri" min="0" max="255" title="helderheid"></div>`).join('');
+      return `<div class="seggrp" data-set="${k}"><label><input type="checkbox" class="grp-sel" title="hele groep selecteren">${badge} Groep ${k + 1}</label>${rows}</div>`;
+    }).join('');
+  }
+  for (const s of segs) {
+    const row = box.querySelector(`.segrow[data-id="${s.id}"]`);
+    if (!row) continue;
+    setChk(row.querySelector('.seg-sel'), s.sel);
+    setChk(row.querySelector('.seg-on'), s.on);
+    setVal(row.querySelector('.seg-bri'), s.bri);
+  }
+  for (const g of box.querySelectorAll('.seggrp')) {
+    const sels = [...g.querySelectorAll('.seg-sel')].map(c => c.checked);
+    const gc = g.querySelector('.grp-sel');
+    gc.checked = sels.every(Boolean);
+    gc.indeterminate = !gc.checked && sels.some(Boolean);
+  }
+}
+
+ADM('segs').addEventListener('change', (e) => {
+  const t = e.target, row = t.closest('.segrow');
+  if (t.classList.contains('grp-sel')) {
+    const ids = [...t.closest('.seggrp').querySelectorAll('.segrow')].map(r => +r.dataset.id);
+    adminSend({ seg: ids.map(id => ({ id, sel: t.checked })) });
+  } else if (row && t.classList.contains('seg-sel')) adminSend({ seg: [{ id: +row.dataset.id, sel: t.checked }] });
+  else if (row && t.classList.contains('seg-on')) adminSend({ seg: [{ id: +row.dataset.id, on: t.checked }] });
+  else if (row && t.classList.contains('seg-set')) adminSend({ seg: [{ id: +row.dataset.id, set: +t.value }] });
+});
+const segBriSend = {};
+ADM('segs').addEventListener('input', (e) => {
+  const row = e.target.closest('.segrow');
+  if (!row || !e.target.classList.contains('seg-bri')) return;
+  const id = +row.dataset.id;
+  (segBriSend[id] ||= throttled(() => adminSend({ seg: [{ id, bri: +row.querySelector('.seg-bri').value }] })))(false);
+});
+ADM('segs').addEventListener('change', (e) => {
+  const row = e.target.closest('.segrow');
+  if (row && e.target.classList.contains('seg-bri')) segBriSend[+row.dataset.id]?.(true);
+});
+
+// ---- effect controls for the selection, labelled the way WLED's fxdata describes the effect
+function fxInfo(fx) {
+  const d = adminMeta?.fxdata?.[fx] ?? '';
+  const p = d === '' ? [] : d.split(';');
+  const part = i => (p.length > i && p[i] !== '' ? p[i].split(',') : []);
+  return { defined: d.length > 0, sl: part(0), co: part(1), pa: part(2) };
+}
+
+let fxSig = '';
+function renderFxControls(seg) {
+  const f = fxInfo(seg.fx);
+  const sig = `${seg.fx}|${adminMeta?.fxdata?.length}|${(seg.col || []).length}`;
+  if (sig !== fxSig) {
+    fxSig = sig;
+    ADM('sliders').innerHTML = SLIDERS.map(([k, def], i) => {
+      const show = (!f.defined && i < (seg.fx < 128 ? 2 : 5)) || (f.sl[i] ?? '') !== '';
+      const label = f.sl[i] && f.sl[i] !== '!' ? f.sl[i] : def;
+      return show ? `<label>${esc(label)} <input type="range" data-k="${k}" min="0" max="${k === 'c3' ? 31 : 255}"></label>` : '';
+    }).join('');
+    ADM('opts').innerHTML = [0, 1, 2].map(i => {
+      const l = f.sl[5 + i] ?? '';
+      return l !== '' ? `<label><input type="checkbox" data-k="o${i + 1}"> ${esc(l === '!' ? `Optie ${i + 1}` : l)}</label>` : '';
+    }).join('');
+    ADM('cols').innerHTML = [0, 1, 2].map(i => {
+      const l = f.co[i] ?? '';
+      const show = f.defined ? l !== '' : true;
+      return show ? `<button type="button" class="colbtn" data-i="${i}"><i></i>${esc(l && l !== '!' ? l : COLOR_LABELS[i])}</button>` : '';
+    }).join('');
+    const pa = f.pa[0] ?? '';
+    const palOn = !f.defined || (pa !== '' && isNaN(pa));
+    ADM('palw').style.display = palOn ? '' : 'none';
+    ADM('pall').textContent = pa && pa !== '!' && isNaN(pa) ? pa.split('=')[0] : 'Palet';
+  }
+  for (const el of ADM('sliders').querySelectorAll('input')) setVal(el, seg[el.dataset.k]);
+  for (const el of ADM('opts').querySelectorAll('input')) setChk(el, seg[el.dataset.k]);
+  // a colour that is being picked in the popup is not overwritten by the (slightly older) state coming back
+  for (let i = 0; i < 3; i++) if (performance.now() - colT > 1500 || popCol !== i) colVals[i] = hex((seg.col || [])[i]?.slice(0, 3));
+  for (const b of ADM('cols').querySelectorAll('.colbtn')) b.querySelector('i').style.background = colVals[+b.dataset.i];
+  showPal();
+  if (popCol !== null) syncColorPop();
 }
 
 function adminSend(msg) { if (adminOn && wsOpen()) ws.send(JSON.stringify(msg)); }
@@ -885,21 +1034,202 @@ function throttled(fn) {
     if (wait <= 0) { last = performance.now(); fn(); } else timer = setTimeout(() => { last = performance.now(); fn(); }, wait);
   };
 }
-ADM('ps').addEventListener('change', () => ADM('ps').value && adminSend({ ps: +ADM('ps').value }));
-for (const k of ['fx', 'pal']) ADM(k).addEventListener('change', () => adminSend({ seg: { [k]: +ADM(k).value } }));
-for (const k of ['bri', 'sx', 'ix']) {
-  const send = throttled(() => adminSend(k === 'bri' ? { bri: +ADM(k).value } : { seg: { [k]: +ADM(k).value } }));
-  ADM(k).addEventListener('input', () => send(false));
-  ADM(k).addEventListener('change', () => send(true));
-}
-const sendCols = throttled(() => adminSend({ seg: { col: [0, 1, 2].map(i => rgb(ADM(`c${i}`).value)) } }));
-for (const i of [0, 1, 2]) {
-  ADM(`c${i}`).addEventListener('input', () => sendCols(false));
-  ADM(`c${i}`).addEventListener('change', () => sendCols(true));
+function bindRange(el, msg) {
+  const send = throttled(() => adminSend(msg()));
+  el.addEventListener('input', () => send(false));
+  el.addEventListener('change', () => send(true));
 }
 
+ADM('ps').addEventListener('change', () => {
+  const id = +ADM('ps').value;
+  if (!id) return;
+  adminSend({ ps: id });
+  ADM('pid').value = id; ADM('pname').value = presetName(id) || '';
+});
+ADM('on').addEventListener('change', () => adminSend({ on: ADM('on').checked }));
+bindRange(ADM('bri'), () => ({ bri: +ADM('bri').value }));
+bindRange(ADM('tt'), () => ({ transition: +ADM('tt').value }));
+ADM('tt').addEventListener('input', () => { ADM('ttv').textContent = `${(+ADM('tt').value / 10).toFixed(1)} s`; });
+for (const k of ['fx', 'pal']) ADM(k).addEventListener('change', () => adminSend({ seg: { [k]: +ADM(k).value } }));
+for (const k of ['rev', 'mi']) ADM(k).addEventListener('change', () => adminSend({ seg: { [k]: ADM(k).checked } }));
+const sliderSend = {};
+ADM('sliders').addEventListener('input', (e) => {
+  const k = e.target.dataset.k;
+  if (k) (sliderSend[k] ||= throttled(() => adminSend({ seg: { [k]: +ADM('sliders').querySelector(`[data-k="${k}"]`).value } })))(false);
+});
+ADM('sliders').addEventListener('change', (e) => sliderSend[e.target.dataset.k]?.(true));
+ADM('opts').addEventListener('change', (e) => e.target.dataset.k && adminSend({ seg: { [e.target.dataset.k]: e.target.checked } }));
+// Send all three colours; the slots that are not shown keep the colour the shown segment has.
+const colVals = ['#000000', '#000000', '#000000'];
+let colT = 0, popCol = null;
+const sendCols = throttled(() => adminSend({ seg: { col: colVals.map(rgb) } }));
+ADM('cols').addEventListener('click', (e) => { const b = e.target.closest('.colbtn'); if (b) openColorPop(+b.dataset.i); });
+
+// ---- popups for palette and colours
+function openPop(title, html) {
+  $('poptitle').textContent = title;
+  $('popbody').innerHTML = html;
+  $('pop').hidden = false;
+}
+function closePop() { $('pop').hidden = true; popCol = null; $('popbody').innerHTML = ''; }
+$('popclose').onclick = closePop;
+$('pop').addEventListener('click', (e) => { if (e.target === $('pop')) closePop(); });
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('pop').hidden) closePop(); });
+
+// Palette colours come from WLED's /json/palx: [pos,r,g,b] stops, or "c1".."c3" (segment colours) and "r" (random).
+let palx = null;
+async function loadPalx() {
+  try { const r = await fetch('/drlove/palx'); if (r.ok) { palx = await r.json(); showPal(); } } catch { /* names only */ }
+}
+const RANDOM = ['#e53935', '#fdd835', '#43a047', '#1e88e5', '#8e24aa', '#fb8c00'];
+function palGradient(id) {
+  const p = palx?.[id];
+  if (!Array.isArray(p) || !p.length) return '#333';
+  const n = p.length;
+  const stops = p.map((e, i) => {
+    if (Array.isArray(e)) {
+      const c = e.length >= 4 ? e.slice(1, 4) : e.slice(0, 3);
+      const pos = e.length >= 4 ? (e[0] / 255) * 100 : (n > 1 ? (i / (n - 1)) * 100 : 0);
+      return `rgb(${c.join(',')}) ${pos.toFixed(1)}%`;
+    }
+    const c = e === 'r' ? RANDOM[i % RANDOM.length] : /^c[123]$/.test(e) ? colVals[+e[1] - 1] : '#333';
+    return `${c} ${(n > 1 ? (i / (n - 1)) * 100 : 0).toFixed(1)}%`;
+  });
+  return stops.length === 1 ? stops[0].split(' ')[0] : `linear-gradient(90deg, ${stops.join(', ')})`;
+}
+function palItems() { return [...ADM('pal').options].map(o => ({ id: +o.value, n: o.text })); }
+function showPal() {
+  const id = +ADM('pal').value, b = ADM('palbtn');
+  b.querySelector('i').style.background = palGradient(id);
+  b.querySelector('span').textContent = ADM('pal').selectedOptions[0]?.text || '–';
+}
+ADM('palbtn').addEventListener('click', () => {
+  const cur = +ADM('pal').value;
+  openPop(ADM('pall').textContent, `<input type="text" id="palq" placeholder="zoeken" autocomplete="off"><div id="pallist">${
+    palItems().map(p => `<button type="button" class="palitem${p.id === cur ? ' cur' : ''}" data-id="${p.id}">${esc(p.n)}<i class="grad" style="background:${palGradient(p.id)}"></i></button>`).join('')}</div>`);
+  $('pallist').querySelector('.cur')?.scrollIntoView({ block: 'center' });
+  $('palq').addEventListener('input', () => {
+    const q = $('palq').value.toLowerCase();
+    for (const b of $('pallist').children) b.hidden = !b.textContent.toLowerCase().includes(q);
+  });
+  $('pallist').addEventListener('click', (e) => {
+    const b = e.target.closest('.palitem');
+    if (!b) return;
+    ADM('pal').value = b.dataset.id; ADM('pal')._t = performance.now();
+    adminSend({ seg: { pal: +b.dataset.id } });
+    showPal(); closePop();
+  });
+});
+
+const QUICK = ['#ff0000', '#ff5000', '#ffa000', '#ffff00', '#00ff00', '#00ffc8', '#00c8ff', '#0000ff', '#8000ff',
+  '#ff00ff', '#ff0050', '#ff4f8b', '#ffd2a0', '#ffffff', '#808080', '#000000'];
+function openColorPop(i) {
+  popCol = i;
+  const label = ADM('cols').querySelector(`[data-i="${i}"]`)?.textContent || `Kleur ${i + 1}`;
+  openPop(`Kleur: ${label}`, `<div class="swatches">${QUICK.map(c => `<button type="button" data-c="${c}" style="background:${c}" title="${c}"></button>`).join('')}</div>
+    <input type="color" id="popcolor">
+    ${['R', 'G', 'B'].map((c, k) => `<div class="colrow"><b>${c}</b><input type="range" min="0" max="255" data-k="${k}"></div>`).join('')}
+    <div class="colrow"><input type="text" id="pophex" maxlength="7" autocomplete="off"></div>`);
+  syncColorPop(true);
+  const set = (c, final) => { colVals[i] = c; colT = performance.now(); syncColorPop(true); sendCols(final);
+    ADM('cols').querySelector(`[data-i="${i}"] i`).style.background = c; showPal(); };
+  $('popbody').querySelector('.swatches').addEventListener('click', (e) => e.target.dataset.c && set(e.target.dataset.c, true));
+  $('popcolor').addEventListener('input', () => set($('popcolor').value, false));
+  $('popcolor').addEventListener('change', () => set($('popcolor').value, true));
+  for (const r of $('popbody').querySelectorAll('input[type=range]')) {
+    r.addEventListener('input', () => set(hex([...$('popbody').querySelectorAll('input[type=range]')].map(x => +x.value)), false));
+    r.addEventListener('change', () => sendCols(true));
+  }
+  $('pophex').addEventListener('change', () => {
+    const v = $('pophex').value.trim().replace(/^#?/, '#').toLowerCase();
+    if (/^#[0-9a-f]{6}$/.test(v)) set(v, true);
+  });
+}
+function syncColorPop(force) {
+  if (popCol === null || $('pop').hidden) return;
+  if (!force && performance.now() - colT < 1500) return;
+  const c = colVals[popCol], v = rgb(c);
+  if (document.activeElement !== $('popcolor')) $('popcolor').value = c;
+  if (document.activeElement !== $('pophex')) $('pophex').value = c;
+  $('popbody').querySelectorAll('input[type=range]').forEach((r, k) => { if (document.activeElement !== r) r.value = v[k]; });
+  for (const b of $('popbody').querySelectorAll('.swatches button')) b.classList.toggle('cur', b.dataset.c === c);
+}
+
+// ---- presets: save the current look under a name and number, or delete one
+async function adminPost(path, body) {
+  const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (!r.ok) throw new Error((await r.text()).trim() || `HTTP ${r.status}`);
+  return r.json();
+}
+function msg(el, text, err) { el.textContent = text; el.classList.toggle('err', !!err); }
+const usedBy = id => {
+  const m = adminMeta?.map, out = [];
+  if (!m) return out;
+  MAP_ROWS.forEach(([pad, b, label]) => (m[pad]?.[b - 1] || []).forEach((p, a) => p === id && out.push(`${label} ${['kort', 'lang', 'dubbel'][a]}`)));
+  if (m.flash === id) out.push('Flits');
+  return out;
+};
+function freeId() {
+  const used = new Set((adminMeta?.presets || []).map(p => p.id));
+  for (let i = 1; i <= 250; i++) if (!used.has(i)) return i;
+  return '';
+}
+ADM('pnew').addEventListener('click', () => { ADM('pid').value = freeId(); ADM('pname').value = ''; ADM('pname').focus(); });
+ADM('psave').addEventListener('click', async () => {
+  const id = +ADM('pid').value, name = ADM('pname').value.trim();
+  if (!(id >= 1 && id <= 250) || !name) return msg(ADM('pmsg'), 'Vul een naam en nummer (1–250) in', true);
+  const old = presetName(id);
+  if (old && !confirm(`Preset ${id} "${old}" overschrijven met wat nu brandt?`)) return;
+  msg(ADM('pmsg'), 'Opslaan…');
+  try {
+    applyMeta(await adminPost('/drlove/preset', { action: 'save', id, name }));
+    ADM('ps').value = String(id);
+    msg(ADM('pmsg'), `Opgeslagen als ${id} · ${name}`);
+  } catch (e) { msg(ADM('pmsg'), `Mislukt: ${e.message}`, true); }
+});
+ADM('pdel').addEventListener('click', async () => {
+  const id = +ADM('pid').value, name = presetName(id);
+  if (!name) return msg(ADM('pmsg'), 'Kies eerst een bestaande preset', true);
+  const used = usedBy(id);
+  if (!confirm(`Preset ${id} "${name}" verwijderen?${used.length ? `\nLet op, gekoppeld aan: ${used.join(', ')}` : ''}`)) return;
+  msg(ADM('pmsg'), 'Verwijderen…');
+  try {
+    applyMeta(await adminPost('/drlove/preset', { action: 'delete', id }));
+    ADM('pname').value = '';
+    msg(ADM('pmsg'), `Preset ${id} verwijderd`);
+  } catch (e) { msg(ADM('pmsg'), `Mislukt: ${e.message}`, true); }
+});
+
+// ---- which preset each ladder button runs (short, long, double) and the flash sync
+function renderMap() {
+  const m = adminMeta?.map, t = ADM('map');
+  if (!m) { t.innerHTML = '<tr><td>Ladder-usermod niet gevonden</td></tr>'; return; }
+  const opts = v => `<option value="0">–</option>` + presetItems().map(p => `<option value="${p.id}"${p.id === v ? ' selected' : ''}>${esc(p.n)}</option>`).join('')
+    + (v && !presetName(v) ? `<option value="${v}" selected>${v} · (leeg)</option>` : '');
+  const ACTS = ['kort', 'lang', 'dubbel'];
+  let html = '', pad = '';
+  for (const [p, b, label] of MAP_ROWS) {
+    if (p !== pad) { pad = p; html += `<tr><th colspan="2">${p.toUpperCase()}</th></tr>`; }
+    html += ACTS.map((act, a) => `<tr><td>${a === 0 ? `K${b}` : ''} ${act}</td>`
+      + `<td><select data-pad="${p}" data-btn="${b}" data-act="${a}" title="${label} ${act}">${opts(m[p]?.[b - 1]?.[a] || 0)}</select></td></tr>`).join('');
+  }
+  t.innerHTML = html + `<tr><th colspan="2">FLITS</th></tr><tr><td>sync</td><td><select data-pad="flash">${opts(m.flash)}</select></td></tr>`;
+}
+ADM('map').addEventListener('change', async (e) => {
+  const s = e.target, d = s.dataset;
+  const body = d.pad === 'flash' ? { pad: 'flash', ps: +s.value } : { pad: d.pad, btn: +d.btn, act: +d.act, ps: +s.value };
+  msg(ADM('mmsg'), 'Opslaan…');
+  try {
+    applyMeta(await adminPost('/drlove/map', body));
+    msg(ADM('mmsg'), 'Knop bijgewerkt');
+  } catch (err) {
+    msg(ADM('mmsg'), `Mislukt: ${err.message}`, true);
+    renderMap();
+  }
+});
+
 function inTextField(e) {
-  return (e.target instanceof HTMLInputElement && e.target.type === 'text') || !!e.target.closest?.('#sec-admin');
+  return (e.target instanceof HTMLInputElement && e.target.type === 'text') || !!e.target.closest?.('#sec-admin, #pop');
 }
 
 addEventListener('keydown', (e) => {

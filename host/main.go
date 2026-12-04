@@ -1,8 +1,8 @@
 // Dr Love host: puts the simulator online, connected to the real costume.
 //
 // Visitors log in with one shared password, see the LED colours (no camera) and press the AED controls.
-// Only the AED commands reach WLED (no settings, no updates), rate limited, through one
-// shared connection to the ESP. Runs in Docker next to cloudflared; see host/README.md.
+// Only the AED commands and the Beheer panel reach WLED (no settings, no updates), rate limited, through one
+// shared connection to the ESP. Saving presets and the button mapping are separate POSTs with a backup first. Runs in Docker next to cloudflared; see host/README.md.
 package main
 
 import (
@@ -51,6 +51,7 @@ func main() {
 	wled := flag.String("wled", env("WLED_HOST", "drlove.local"), "IP of hostnaam van WLED (WLED_HOST)")
 	scene := flag.String("scene", env("SCENE", "Defribilator_Proto"), "scene in scenes/ (SCENE)")
 	password := flag.String("password", os.Getenv("DRLOVE_PASSWORD"), "wachtwoord voor bezoekers (DRLOVE_PASSWORD)")
+	backups := flag.String("backups", env("BACKUP_DIR", "backups"), "map voor backups van presets en config vóór elke wijziging (BACKUP_DIR)")
 	health := flag.Bool("healthcheck", false, "controleer een draaiende server (voor Docker HEALTHCHECK)")
 	flag.Parse()
 
@@ -71,6 +72,7 @@ func main() {
 		burst:      envFloat("RATE_BURST", 12),
 		globalRate: envFloat("GLOBAL_RATE_PER_SEC", 25),
 		maxHold:    time.Duration(envFloat("MAX_HOLD_SEC", 8) * float64(time.Second)),
+		backupDir:  *backups,
 	})
 	a := newAuth(*password, os.Getenv("SESSION_SECRET"))
 
@@ -122,6 +124,11 @@ func routes(a *auth, h *hub, webDir, scene string) http.Handler {
 	mux.Handle("/ws", a.require(http.HandlerFunc(h.serveWS)))
 	mux.Handle("/drlove/live", a.require(http.HandlerFunc(h.serveLive)))
 	mux.Handle("/drlove/meta", a.require(http.HandlerFunc(h.serveMeta)))
+	mux.Handle("/drlove/palx", a.require(http.HandlerFunc(h.servePalx)))
+	mux.Handle("/drlove/preset", a.require(h.adminPost(h.handlePreset)))
+	mux.Handle("/drlove/map", a.require(h.adminPost(h.handleMap)))
+	mux.Handle("/drlove/backups", a.require(http.HandlerFunc(h.serveBackups)))
+	mux.Handle("/drlove/backups/", a.require(http.HandlerFunc(h.serveBackups)))
 	mux.Handle("/", a.require(static))
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

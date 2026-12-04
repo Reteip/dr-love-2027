@@ -15,5 +15,10 @@ services:
       GLOBAL_RATE_PER_SEC: ${GLOBAL_RATE_PER_SEC:-25}
       MAX_HOLD_SEC: ${MAX_HOLD_SEC:-8}
       MAX_VISITORS: ${MAX_VISITORS:-100}
+    volumes:
+      - backups:/backups           # backup van presets/config vóór elke wijziging uit Beheer (laatste 50 per soort)
     ports:
       - "${LAN_PORT:-8027}:8080"   # tunnel-doel http://<nas-ip>:8027, en testen in je eigen netwerk
+
+volumes:
+  backups:

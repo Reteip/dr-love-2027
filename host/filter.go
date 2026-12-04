@@ -16,7 +16,7 @@ const (
 	cmdLadder          // {"DrLoveLadder":{"sim":{"ch":0|1,"btn":0..n}}}
 	cmdFlash           // {"DrLoveLadder":{"sim":{"flash":0|1}}}
 	cmdPower           // {"on":true|false}
-	cmdControl         // Beheer panel: {"ps":n}, {"bri":n} or {"seg":{fx,pal,sx,ix,col}}
+	cmdControl         // Beheer panel: {"ps":n}, {"bri":n}, {"transition":n} or {"seg":{...}|[{id,...}]}
 )
 
 type command struct {
@@ -32,6 +32,9 @@ type command struct {
 var ladderButtons = [...]int{2, 3}
 
 const minWledButton, maxWledButton = 1, 4
+
+// A seg array for all segments with every field stays well below this.
+const maxCommandBytes = 4096
 
 func parseCommand(raw []byte) command {
 	var m struct {
@@ -51,7 +54,7 @@ func parseCommand(raw []byte) command {
 		} `json:"DrLoveLadder"`
 	}
 	var top map[string]json.RawMessage
-	if len(raw) > 256 || json.Unmarshal(raw, &top) != nil || len(top) != 1 || json.Unmarshal(raw, &m) != nil {
+	if len(raw) > maxCommandBytes || json.Unmarshal(raw, &top) != nil || len(top) != 1 || json.Unmarshal(raw, &m) != nil {
 		return command{}
 	}
 	if c := parseControl(top); c.kind != cmdInvalid {
@@ -100,7 +103,8 @@ func (c command) wire() []byte {
 	case cmdPower:
 		return []byte(fmt.Sprintf(`{"on":%t}`, c.on))
 	case cmdControl:
-		return c.raw
+		// "v":true makes WLED answer with the full state, also for changes it does not broadcast (like selecting segments).
+		return append(append([]byte{}, c.raw[:len(c.raw)-1]...), `,"v":true}`...)
 	}
 	return nil
 }
@@ -117,9 +121,12 @@ func flashWire(on bool) []byte {
 	return []byte(fmt.Sprintf(`{"DrLoveLadder":{"sim":{"flash":%d}}}`, v))
 }
 
-// The Beheer panel is limited to what the WLED main page's sliders do. Saving presets, deleting them, settings,
-// segments layout, playlists, reboot and OTA stay out of reach: only these fields are copied over.
+// The Beheer panel is limited to what the WLED main page's controls do: pick a preset, brightness, transition and
+// per-segment look (on, brightness, effect, palette, sliders, options, colours, selection, group). Saving and deleting presets
+// and the button mapping go through the separate POST endpoints in admin.go. Segment layout (start, stop, grouping,
+// spacing, names), settings, playlists, reboot and OTA stay out of reach: only these fields are copied over.
 const maxPreset = 250
+const maxSegments = 32
 
 func parseControl(top map[string]json.RawMessage) command {
 	for key, val := range top {
@@ -132,8 +139,12 @@ func parseControl(top map[string]json.RawMessage) command {
 			if n, ok := intIn(val, 1, 255); ok {
 				return command{kind: cmdControl, raw: []byte(fmt.Sprintf(`{"bri":%d}`, n))}
 			}
+		case "transition":
+			if n, ok := intIn(val, 0, 255); ok {
+				return command{kind: cmdControl, raw: []byte(fmt.Sprintf(`{"transition":%d}`, n))}
+			}
 		case "seg":
-			if b := parseSeg(val); b != nil {
+			if b := parseSegs(val); b != nil {
 				return command{kind: cmdControl, raw: b}
 			}
 		}
@@ -141,7 +152,33 @@ func parseControl(top map[string]json.RawMessage) command {
 	return command{}
 }
 
-func parseSeg(val json.RawMessage) []byte {
+// seg as an object applies to all selected segments in WLED; as an array every entry needs its segment id.
+func parseSegs(val json.RawMessage) []byte {
+	var list []json.RawMessage
+	if json.Unmarshal(val, &list) == nil {
+		if len(list) == 0 || len(list) > maxSegments {
+			return nil
+		}
+		out := make([]map[string]any, 0, len(list))
+		for _, v := range list {
+			s := parseSeg(v)
+			if s == nil || s["id"] == nil {
+				return nil
+			}
+			out = append(out, s)
+		}
+		b, _ := json.Marshal(map[string]any{"seg": out})
+		return b
+	}
+	s := parseSeg(val)
+	if s == nil {
+		return nil
+	}
+	b, _ := json.Marshal(map[string]any{"seg": s})
+	return b
+}
+
+func parseSeg(val json.RawMessage) map[string]any {
 	var seg map[string]json.RawMessage
 	if json.Unmarshal(val, &seg) != nil || len(seg) == 0 {
 		return nil
@@ -149,12 +186,30 @@ func parseSeg(val json.RawMessage) []byte {
 	out := map[string]any{}
 	for key, v := range seg {
 		switch key {
-		case "fx", "pal", "sx", "ix":
+		case "id":
+			n, ok := intIn(v, 0, maxSegments-1)
+			if !ok {
+				return nil
+			}
+			out[key] = n
+		case "set": // the group badge in the WLED app (0..3)
+			n, ok := intIn(v, 0, 3)
+			if !ok {
+				return nil
+			}
+			out[key] = n
+		case "bri", "fx", "pal", "sx", "ix", "c1", "c2", "c3":
 			n, ok := intIn(v, 0, 255)
 			if !ok {
 				return nil
 			}
 			out[key] = n
+		case "on", "sel", "rev", "mi", "o1", "o2", "o3", "frz":
+			var b bool
+			if json.Unmarshal(v, &b) != nil {
+				return nil
+			}
+			out[key] = b
 		case "col":
 			var cols [][]int
 			if json.Unmarshal(v, &cols) != nil || len(cols) == 0 || len(cols) > 3 {
@@ -175,8 +230,10 @@ func parseSeg(val json.RawMessage) []byte {
 			return nil
 		}
 	}
-	b, _ := json.Marshal(map[string]any{"seg": out})
-	return b
+	if len(out) == 1 && out["id"] != nil {
+		return nil
+	}
+	return out
 }
 
 func intIn(v json.RawMessage, lo, hi int) (int, bool) {

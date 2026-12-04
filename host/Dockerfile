@@ -20,10 +20,14 @@ RUN go mod download
 COPY host/ ./
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags "-s -w" -o /drlove-host .
 
+RUN mkdir /backups
+
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /drlove-host /drlove-host
+# Owned by nonroot so a fresh Docker volume on /backups is writable without extra steps.
+COPY --from=build --chown=65532:65532 /backups /backups
 COPY --from=web /web /web
-ENV WEB_DIR=/web LISTEN=:8080
+ENV WEB_DIR=/web LISTEN=:8080 BACKUP_DIR=/backups
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s CMD ["/drlove-host", "-healthcheck"]
 ENTRYPOINT ["/drlove-host"]

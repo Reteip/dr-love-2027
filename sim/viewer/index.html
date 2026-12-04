@@ -6,20 +6,23 @@
   <title>Dr Love 2027 – LED simulator</title>
   <style>
     html, body { margin: 0; height: 100%; background: #0b0b10; color: #ddd; font: 13px system-ui, sans-serif; overflow: hidden; }
-    #panel { position: absolute; z-index: 1; top: 10px; left: 10px; width: 270px; max-width: calc(100vw - 44px); max-height: calc(100vh - 44px); overflow-y: auto; background: rgba(20,20,28,.88); border-radius: 10px; padding: 12px; box-shadow: 0 4px 20px #0008; }
-    #panel h1 { font-size: 15px; margin: 0; color: #ff4f8b; flex: 1; }
-    #panelhead { display: flex; align-items: center; gap: 4px; margin-bottom: 8px; }
-    #panelhead button { padding: 1px 7px; }
+    #panel, #adminpanel { position: absolute; z-index: 1; top: 10px; left: 10px; width: 270px; max-width: calc(100vw - 44px); max-height: calc(100vh - 44px); overflow-y: auto; background: rgba(20,20,28,.88); border-radius: 10px; padding: 12px; box-shadow: 0 4px 20px #0008; }
+    .panel h1 { font-size: 15px; margin: 0; color: #ff4f8b; flex: 1; }
+    .panelhead { display: flex; align-items: center; gap: 4px; margin-bottom: 8px; }
+    .panelhead button { padding: 1px 7px; }
     #panel details { margin-top: 8px; border-top: 1px solid #333; padding-top: 6px; }
     #panel summary { cursor: pointer; font-weight: 600; color: #ccc; user-select: none; }
     #panel summary small { font-weight: 400; }
     #panel details[open] > summary { margin-bottom: 4px; }
-    #panel.hidden { display: none; }
+    #panel.hidden, #adminpanel.hidden { display: none; }
+    #adminpanel { left: auto; right: 10px; width: 300px; }
+    #showadmin { position: absolute; z-index: 1; top: 10px; right: 10px; display: none; padding: 3px 9px; background: rgba(20,20,28,.88); }
+    #showadmin.visible { display: block; }
     #panel.compact > details:not(#sec-aed) { display: none; }
     #panel.compact #sec-aed { border-top: 0; margin-top: 0; padding-top: 0; }
     #showpanel { position: absolute; z-index: 1; top: 10px; left: 10px; display: none; font-size: 15px; padding: 3px 9px; background: rgba(20,20,28,.88); }
     #showpanel.visible { display: block; }
-    #panel label { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
+    .panel label { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
     input[type=text] { width: 100%; box-sizing: border-box; background: #111; color: #eee; border: 1px solid #444; border-radius: 5px; padding: 5px; }
     button { background: #2a2a38; color: #eee; border: 1px solid #444; border-radius: 5px; padding: 4px 8px; cursor: pointer; }
     button:hover { background: #3a3a50; }
@@ -30,7 +33,54 @@
     button.held { background: #c2185b; border-color: #e91e63; }
     #sec-admin label { justify-content: space-between; }
     #sec-admin select, #sec-admin input[type=range] { width: 160px; background: #111; color: #eee; border: 1px solid #444; border-radius: 5px; }
-    #sec-admin input[type=color] { width: 44px; height: 24px; padding: 0; border: 1px solid #444; background: #111; }
+    #sec-admin input[type=color] { width: 40px; height: 24px; padding: 0; border: 1px solid #444; background: #111; }
+    #sec-admin input[type=number] { width: 56px; background: #111; color: #eee; border: 1px solid #444; border-radius: 5px; padding: 4px; }
+    #sec-admin h4 { margin: 10px 0 2px; font-size: 12px; color: #ff4f8b; font-weight: 600; }
+    #sec-admin .row { margin: 3px 0; flex-wrap: wrap; }
+    #sec-admin .row:has(#adm-pname) { flex-wrap: nowrap; }
+    #sec-admin .row label { margin: 0 8px 0 0; }
+    #sec-admin .row input[type=text] { flex: 1; width: auto; min-width: 0; }
+    #adm-pmsg, #adm-mmsg { font-size: 11px; color: #aaa; min-height: 0; }
+    #adm-pmsg.err, #adm-mmsg.err { color: #f77; }
+    .seggrp { margin: 4px 0; }
+    .seggrp > label { justify-content: flex-start !important; font-weight: 600; margin: 2px 0 !important; }
+    .segrow { display: flex; align-items: center; gap: 5px; margin: 2px 0 2px 14px; }
+    .segrow span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #sec-admin .segrow input[type=range] { width: 70px; }
+    #sec-admin .segrow select { width: 34px; font-size: 11px; }
+    .setb { display: inline-block; min-width: 15px; text-align: center; border-radius: 4px; font-size: 11px; color: #fff; padding: 0 2px; }
+    #adm-cols label { flex-direction: column; gap: 0; font-size: 10px; color: #aaa; margin: 0 6px 0 0 !important; }
+    #adm-map { border-collapse: collapse; font-size: 11px; width: 100%; }
+    #adm-map th { color: #ff4f8b; font-weight: 600; text-align: left; padding: 5px 2px 1px; font-size: 10px; }
+    #adm-map td { padding: 1px 2px; white-space: nowrap; color: #ccc; }
+    #adm-map td:first-child { width: 62px; }
+    #sec-admin #adm-map select { width: 100%; font-size: 11px; }
+    #adm-mapsec { margin-top: 10px; }
+    #adm-mapsec > summary { cursor: pointer; font-size: 12px; color: #ff4f8b; font-weight: 600; user-select: none; }
+    .grad { display: block; height: 14px; border-radius: 3px; background: #333; }
+    .palbtn { display: flex; flex-direction: column; gap: 2px; width: 160px; padding: 3px 5px; text-align: left; font-size: 11px; }
+    .palbtn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .colbtn { display: flex; flex-direction: column; align-items: center; gap: 1px; font-size: 10px; color: #aaa; padding: 3px; margin-right: 6px; }
+    .colbtn i { display: block; width: 34px; height: 20px; border-radius: 4px; border: 1px solid #666; }
+    #pop { position: fixed; inset: 0; z-index: 5; background: #0007; display: flex; align-items: center; justify-content: center; }
+    #pop[hidden] { display: none; }
+    #popbox { width: 340px; max-width: calc(100vw - 24px); max-height: calc(100vh - 40px); display: flex; flex-direction: column; background: rgba(20,20,28,.97); border-radius: 10px; padding: 12px; box-shadow: 0 4px 30px #000c; }
+    #popbody { overflow-y: auto; min-height: 0; }
+    #popbox .panelhead { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+    #popbox h1 { font-size: 15px; margin: 0; color: #ff4f8b; }
+    #palq { position: sticky; top: 0; z-index: 1; background: #111; }
+    #pop input[type=text] { margin-bottom: 6px; }
+    .palitem { display: block; width: 100%; text-align: left; margin: 0 0 4px; padding: 4px 6px; font-size: 12px; }
+    .palitem .grad { height: 18px; margin-top: 3px; }
+    .palitem.cur { border-color: #ff4f8b; background: #3a2030; }
+    .swatches { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin: 8px 0; }
+    .swatches button { height: 34px; border-radius: 6px; border: 1px solid #555; padding: 0; }
+    .swatches button.cur { outline: 2px solid #ff4f8b; outline-offset: 1px; }
+    #popcolor { width: 100%; height: 120px; padding: 0; border: 1px solid #444; border-radius: 6px; background: #111; }
+    .colrow { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
+    .colrow input[type=range] { flex: 1; }
+    .colrow b { width: 12px; font-size: 11px; }
+    #adm-backups { font-size: 11px; color: #888; }
     #aedstatus { font-size: 12px; margin-top: 4px; }
     #aed button { padding: 3px 5px; }
     #aed .btnrow span { min-width: 0; }
@@ -50,8 +100,9 @@
 </head>
 <body>
   <button id="showpanel" title="Menu tonen (H)">☰</button>
-  <div id="panel">
-    <div id="panelhead">
+  <button id="showadmin" title="Beheer tonen">⚙ Beheer</button>
+  <div id="panel" class="panel">
+    <div class="panelhead">
       <h1>Dr Love 2027 – simulator</h1>
       <button id="compact" title="Alleen AED-bediening tonen">▾</button>
       <button id="hidepanel" title="Menu verbergen (H)">✕</button>
@@ -79,18 +130,44 @@
       <div id="aed"></div>
       <div id="aedstatus"></div>
     </details>
-    <details id="sec-admin" hidden>
-      <summary>Beheer</summary>
-      <label>Preset <select id="adm-ps"><option value="">–</option></select></label>
-      <label>Helderheid <input type="range" id="adm-bri" min="1" max="255"></label>
-      <label>Effect <select id="adm-fx"></select></label>
-      <label>Palet <select id="adm-pal"></select></label>
-      <label>Snelheid <input type="range" id="adm-sx" min="0" max="255"></label>
-      <label>Intensiteit <input type="range" id="adm-ix" min="0" max="255"></label>
-      <label>Kleuren <input type="color" id="adm-c0"><input type="color" id="adm-c1"><input type="color" id="adm-c2"></label>
-    </details>
   </div>
+  <div id="adminpanel" class="panel hidden">
+    <div class="panelhead">
+      <h1>Beheer</h1>
+      <button id="hideadmin" title="Beheer verbergen">✕</button>
+    </div>
+    <div id="sec-admin">
+      <h4>Preset</h4>
+      <label>Kies <select id="adm-ps"><option value="">–</option></select></label>
+      <div class="row"><input type="text" id="adm-pname" maxlength="32" placeholder="naam" autocomplete="off"><input type="number" id="adm-pid" min="1" max="250" title="nummer"></div>
+      <div class="row"><button id="adm-psave" class="primary">Opslaan</button><button id="adm-pnew" title="leeg nummer">Nieuw</button><button id="adm-pdel">Verwijder</button></div>
+      <div id="adm-pmsg"></div>
+      <h4>Algemeen</h4>
+      <label>Aan <input type="checkbox" id="adm-on"></label>
+      <label>Helderheid <input type="range" id="adm-bri" min="1" max="255"></label>
+      <label>Overgang <span id="adm-ttv"></span><input type="range" id="adm-tt" min="0" max="50"></label>
+      <h4>Segmenten</h4>
+      <div id="adm-segs"></div>
+      <h4>Effect <small id="adm-fxfor"></small></h4>
+      <label>Effect <select id="adm-fx"></select></label>
+      <label id="adm-palw"><span id="adm-pall">Palet</span> <button id="adm-palbtn" class="palbtn" type="button"><i class="grad"></i><span></span></button><select id="adm-pal" hidden></select></label>
+      <div id="adm-sliders"></div>
+      <div id="adm-opts" class="row"></div>
+      <div id="adm-cols" class="row"></div>
+      <div class="row"><label><input type="checkbox" id="adm-rev"> omkeren</label><label><input type="checkbox" id="adm-mi"> spiegelen</label></div>
+      <details id="adm-mapsec">
+        <summary>Mapping</summary>
+        <table id="adm-map"></table>
+        <div id="adm-mmsg"></div>
+      </details>
+      <a href="/drlove/backups" target="_blank" id="adm-backups">backups</a>
+    </div>
+  </div>
+  <div id="pop" hidden><div id="popbox">
+    <div class="panelhead"><h1 id="poptitle"></h1><button id="popclose" title="Sluiten">✕</button></div>
+    <div id="popbody"></div>
+  </div></div>
   <div id="hover"></div>
-  <script type="module" src="viewer.js?v=34"></script>
+  <script type="module" src="viewer.js?v=38"></script>
 </body>
 </html>
