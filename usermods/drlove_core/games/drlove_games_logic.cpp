@@ -224,6 +224,15 @@ uint8_t Engine::takePresetRequest() {
   return p;
 }
 
+// WLED delivers web presses on its network task, so loop() can tick with a time read just before a
+// press. Going back in time would make "now - mark" wrap around (an instant overflow or long press).
+uint32_t Engine::monotonic(uint32_t now) {
+  if (clockSet && int32_t(now - clock) < 0) return clock;
+  clock = now;
+  clockSet = true;
+  return now;
+}
+
 void Engine::abort() {
   state = State::Idle;
 }
@@ -275,6 +284,7 @@ void Engine::finish(int16_t value, int8_t win, uint32_t now) {
 
 void Engine::press(uint8_t btn, bool isDown, uint32_t now) {
   if (btn > 1 || isDown == down[btn]) return;
+  now = monotonic(now);
   down[btn] = isDown;
   if (isDown) {
     downAt[btn] = now;
@@ -292,6 +302,7 @@ void Engine::press(uint8_t btn, bool isDown, uint32_t now) {
 }
 
 void Engine::tick(uint32_t now) {
+  now = monotonic(now);
   for (uint8_t b = 0; b < 2; b++) {
     if (down[b] && !longFired[b] && now - downAt[b] >= LONG_MS) {
       longFired[b] = true;
@@ -499,6 +510,7 @@ void Engine::playTick(uint32_t now) {
 }
 
 void Engine::render(uint32_t now, Frame& f) const {
+  if (clockSet && int32_t(now - clock) < 0) now = clock;
   for (uint8_t i = 0; i < FRONT_N; i++) f.front[i] = 0;
   for (uint8_t s = 0; s < 2; s++)
     for (uint8_t i = 0; i < BAR_N; i++) f.bar[s][i] = 0;

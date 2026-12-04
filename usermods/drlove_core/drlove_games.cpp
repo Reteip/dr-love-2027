@@ -52,6 +52,12 @@ class DrLoveGames : public Usermod {
     uint32_t rawSince[2] = {0, 0};
     bool virtualDown[2] = {false, false};
     uint32_t virtualAt[2] = {0, 0};
+    // Web presses arrive on WLED's network task; they are queued here and handed to the engine in
+    // loop(), so the engine only ever runs on one task. One producer (async_tcp), one consumer (loop).
+    static constexpr uint8_t QUEUE_N = 16;
+    volatile uint8_t queued[QUEUE_N] = {};   // bit 0 = side, bit 1 = down
+    volatile uint8_t queueHead = 0, queueTail = 0;
+    volatile bool stopRequest = false;
     uint32_t seenLoads = 0;
     uint32_t lastFrame = 0;
     uint16_t lastShown = 0;
@@ -102,6 +108,19 @@ class DrLoveGames : public Usermod {
     void loop() override {
       if (!enabled) return;
       const uint32_t now = millis();
+      if (stopRequest) {
+        stopRequest = false;
+        engine.abort();
+      }
+      while (queueTail != queueHead) {
+        __sync_synchronize();
+        const uint8_t ev = queued[queueTail];
+        queueTail = uint8_t((queueTail + 1) % QUEUE_N);
+        const uint8_t side = ev & 1;
+        virtualDown[side] = ev & 2;
+        virtualAt[side] = now;
+        setButton(side, virtualDown[side] || raw[side], now);
+      }
       for (uint8_t s = 0; s < 2; s++) {
         if (virtualDown[s] && now - virtualAt[s] >= VIRTUAL_TIMEOUT_MS) {
           virtualDown[s] = false;
@@ -161,15 +180,15 @@ class DrLoveGames : public Usermod {
       JsonObject um = root[F("DrLove")];
       if (um.isNull()) return;
       if (um[F("game")].is<const char*>() && strcmp_P(um[F("game")].as<const char*>(), PSTR("stop")) == 0)
-        engine.abort();
+        stopRequest = true;
       if (um[F("down")].isNull() || um[F("btn")].isNull()) return;
       const int8_t side = sideOf(um[F("btn")] | 255);
       if (side < 0) return;
-      const uint32_t now = millis();
-      virtualDown[side] = um[F("down")].as<bool>();
-      virtualAt[side] = now;
-      setButton(side, virtualDown[side] || raw[side], now);
-      engine.tick(now);
+      const uint8_t next = uint8_t((queueHead + 1) % QUEUE_N);
+      if (next == queueTail) return;   // full; the 15 s timeout still releases a lost press
+      queued[queueHead] = uint8_t(side | (um[F("down")].as<bool>() ? 2 : 0));
+      __sync_synchronize();
+      queueHead = next;
     }
 
     void addToJsonState(JsonObject& root) override {

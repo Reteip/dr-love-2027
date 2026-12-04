@@ -84,6 +84,7 @@ class Engine {
   void finish(int16_t value, int8_t win, uint32_t now);
   void playTick(uint32_t now);
   uint32_t random(uint32_t n);
+  uint32_t monotonic(uint32_t now);
 
   void renderMenu(uint32_t now, Frame& f) const;
   void renderPlay(uint32_t now, Frame& f) const;
@@ -93,6 +94,8 @@ class Engine {
   Game game = Game::Love;
   uint32_t rng = 1;
   uint32_t since = 0;       // time the state began
+  uint32_t clock = 0;       // latest time seen; press/tick/render never go back before it
+  bool clockSet = false;
   bool down[2] = {false, false};
   uint32_t downAt[2] = {0, 0};
   bool longFired[2] = {false, false};

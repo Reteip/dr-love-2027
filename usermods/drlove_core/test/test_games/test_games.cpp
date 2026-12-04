@@ -117,6 +117,29 @@ void test_beer_second_player_may_follow() {
   TEST_ASSERT_EQUAL(1, e.getWinner());
 }
 
+// WLED handles web presses on another task, so a tick can carry a time from just before the press.
+void test_tick_older_than_press_is_ignored() {
+  openGame(Game::Beer);
+  e.press(0, true, now);
+  e.press(1, true, now);
+  e.tick(now - 5);
+  TEST_ASSERT_EQUAL(State::Play, e.getState());
+  TEST_ASSERT_EQUAL(0, e.getPoints(0));
+  TEST_ASSERT_EQUAL(0, e.getPoints(1));
+  step(500);
+  e.press(0, false, now);
+  e.press(1, false, now);
+  step(3000);
+  TEST_ASSERT_EQUAL(State::Result, e.getState());
+  TEST_ASSERT_TRUE(e.getPoints(0) > 0 && e.getPoints(1) > 0);
+
+  hold(1, LONG_MS + 50);   // back to idle
+  hold(0, LONG_MS + 50);   // menu
+  e.press(1, true, now);
+  e.tick(now - 5);         // must not fire a long press (which would close the menu)
+  TEST_ASSERT_EQUAL(State::Menu, e.getState());
+}
+
 void test_select_long_press_does_not_leak_into_game() {
   hold(0, LONG_MS + 50);
   e.press(0, true, now);
@@ -256,6 +279,7 @@ int main() {
   RUN_TEST(test_beer_stop_when_full_scores_100);
   RUN_TEST(test_beer_overflow_and_closest_wins);
   RUN_TEST(test_beer_second_player_may_follow);
+  RUN_TEST(test_tick_older_than_press_is_ignored);
   RUN_TEST(test_select_long_press_does_not_leak_into_game);
   RUN_TEST(test_love_meter_two_players);
   RUN_TEST(test_love_meter_release_restarts);
