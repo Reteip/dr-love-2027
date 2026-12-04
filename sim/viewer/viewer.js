@@ -183,13 +183,46 @@ function applyUp() {
   world.updateMatrixWorld(true);
 }
 
-function frameCamera() {
-  const box = new THREE.Box3().setFromObject(world);
+// Start on what matters: the box around all LEDs (head band, shoulder strips, AED), with some room above for the
+// head, sized to fit this screen. Phones in portrait get the same framing, just from further away.
+const VIEW_DIR = new THREE.Vector3(0.3, 0.18, 1).normalize();
+let cameraTouched = false;
+controls.addEventListener('start', () => { cameraTouched = true; });
+
+function ledBox() {
+  const box = new THREE.Box3(), m = new THREE.Matrix4(), v = new THREE.Vector3();
+  if (!ledMesh) return box;
+  world.updateMatrixWorld(true);
+  for (let i = 0; i < ledMesh.count; i++) {
+    ledMesh.getMatrixAt(i, m);
+    box.expandByPoint(v.setFromMatrixPosition(m).applyMatrix4(world.matrixWorld));
+  }
+  return box;
+}
+
+function fitTo(box) {
+  const size = box.getSize(new THREE.Vector3());
+  box.max.y += size.y * 0.10;                       // crown of the head above the head band
+  box.min.y -= size.y * 0.08;
   const c = box.getCenter(new THREE.Vector3());
-  const size = box.getSize(new THREE.Vector3()).length();
+  box.getSize(size);
+  const tanV = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  const dist = 1.3 * Math.max(size.y / 2 / tanV, Math.max(size.x, size.z) / 2 / (tanV * camera.aspect)) + size.z / 2;
   controls.target.copy(c);
-  camera.position.copy(c).add(new THREE.Vector3(0.35, 0.25, 1).normalize().multiplyScalar(size * 1.4));
+  camera.position.copy(c).addScaledVector(VIEW_DIR, dist);
+}
+
+function frameCamera() {
+  const all = new THREE.Box3().setFromObject(world);
+  const size = all.getSize(new THREE.Vector3()).length();
   camera.near = size / 100; camera.far = size * 20;
+  const leds = ledBox();
+  if (params.has('full') || leds.isEmpty()) {
+    controls.target.copy(all.getCenter(new THREE.Vector3()));
+    camera.position.copy(controls.target).add(new THREE.Vector3(0.35, 0.25, 1).normalize().multiplyScalar(size * 1.4));
+  } else {
+    fitTo(leds);
+  }
   // ?focus=x,y,z,dist[,dx,dy,dz]  (scene mm, optional view direction) – fixed close-up, e.g. for screenshots
   const focus = (params.get('focus') || '').split(',').map(Number);
   if (focus.length >= 4 && focus.every(Number.isFinite)) {
@@ -203,6 +236,8 @@ function frameCamera() {
   }
   camera.updateProjectionMatrix();
 }
+// Turning a phone or resizing the window re-fits the start view, until someone moves the camera themselves.
+addEventListener('resize', () => { if (ledMesh && !cameraTouched) frameCamera(); });
 
 // ------------------------------------------------------------------ WLED connection
 let ws = null, liveWs = null, wantConnected = false, reconnectTimer = null;
