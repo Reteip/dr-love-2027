@@ -1,5 +1,5 @@
 // Dr Love arcade games on ARC1 / ARC2 for WLED.
-// ARC1 long opens the game menu; short presses browse, ARC1 long starts, ARC2 long leaves.
+// ARC1 long opens the game menu; ARC1/ARC2 short browse back/forward, ARC1 long starts, ARC2 long leaves.
 // The game logic lives in games/drlove_games_logic.*; this file reads the two buttons, draws
 // the frame on top of the running effect and exposes the state as {"DrLove":{"game":{...}}}.
 #include "wled.h"

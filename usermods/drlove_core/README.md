@@ -217,7 +217,8 @@ Usermod **DrLove Games** (`drlove_games.cpp`, logica in `games/`) gebruikt de tw
 (`background`, 0–255): Front = cijfers en iconen, schouders = meters (ARC1 links, ARC2 rechts),
 hoofdband = rad/lading, bak-bovenrand = status. Het werkt ook met één speler.
 
-- **ARC1 lang** opent het menu; **ARC1 kort** bladert, **ARC1 lang** kiest.
+- **ARC1 lang** opent het menu. Daarin blader je met **ARC1 kort** (terug) en **ARC2 kort** (vooruit);
+  **ARC1 lang** kiest (korte flits, dan start het spel), **ARC2 lang** sluit het menu.
 - Na afloop: ARC1 kort = opnieuw, ARC2 kort = menu, ARC2 lang = stoppen.
 - Een spel stopt ook bij een preset (andere knop), WLED uit, of als er 30 s (uitslag: 20 s) niets gebeurt.
 
