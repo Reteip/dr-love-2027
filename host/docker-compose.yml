@@ -5,6 +5,7 @@ services:
   drlove:
     image: ghcr.io/reteip/dr-love-2027-host:${DRLOVE_TAG:-edge}
     container_name: drlove-host
+    pull_policy: always            # "Bouwen" in Container Manager haalt zo altijd de nieuwste image op
     restart: unless-stopped
     environment:
       DRLOVE_PASSWORD: ${DRLOVE_PASSWORD:?zet DRLOVE_PASSWORD in .env}

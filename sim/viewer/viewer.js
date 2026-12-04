@@ -1318,3 +1318,9 @@ if (params.has('debug')) {
              pushed: m.position.length() > 0 };
   });
 }
+
+// Version and build time of the web bundle (written by release/stage.py); absent when run straight from the repo.
+fetch('../version.json', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null).then(v => {
+  const t = v && new Date(v.built);
+  $('build').textContent = v ? `versie ${v.version} · gebouwd ${t.toLocaleString('nl-NL', { dateStyle: 'medium', timeStyle: 'short' })}` : 'versie: lokaal (repo)';
+});

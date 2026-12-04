@@ -59,7 +59,9 @@ zoals de ladder), de ladder (S<, S>, A<, A>, AD),
    Van buitenaf ga je daarna naar `https://drlove.jouwsite.nl`.
 
 De image `ghcr.io/reteip/dr-love-2027-host` wordt gebouwd voor amd64 en arm64. Bijwerken doe je in Container
-Manager met *Project → Actie → Bouwen* (of `docker compose pull && docker compose up -d`):
+Manager met *Project → Actie → Bouwen* (of `docker compose pull && docker compose up -d`). Door `pull_policy: always`
+haalt dat altijd de nieuwste image op. Versie en bouwtijd staan onderaan het linkermenu van de simulator.
+Staat daar nog een oude versie, controleer dan of de *Host image*-workflow op GitHub klaar is:
 
 | Tag | Wanneer |
 |---|---|

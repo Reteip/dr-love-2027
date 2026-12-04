@@ -11,6 +11,7 @@ Result:
     vendor/                  three.js and esp-web-tools (fetched with `npm pack`, needs node/npm)
 """
 import argparse
+import datetime
 import html
 import json
 import shutil
@@ -136,6 +137,8 @@ def main():
     start = (ROOT / "release/index.html").read_text(encoding="utf-8")
     (a.out / "index.html").write_text(start.replace("{{VERSION}}", html.escape(a.version)), encoding="utf-8")
     (a.out / "version.txt").write_text(a.version + "\n")
+    built = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    (a.out / "version.json").write_text(json.dumps({"version": a.version, "built": built}) + "\n")
     size = sum(f.stat().st_size for f in a.out.rglob("*") if f.is_file())
     print(f"web bundle in {a.out} ({size / 1e6:.1f} MB)")
 
