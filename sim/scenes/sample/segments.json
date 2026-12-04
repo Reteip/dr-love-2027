@@ -4,32 +4,34 @@
     {
       "id": 0,
       "start": 0,
-      "stop": 43,
-      "n": "Bak_rondom"
+      "stop": 8,
+      "startY": 0,
+      "stopY": 8,
+      "n": "Matrix"
     },
     {
       "id": 1,
-      "start": 43,
-      "stop": 61,
-      "n": "Schouder_rechts"
+      "start": 64,
+      "stop": 107,
+      "n": "Bak_rondom"
     },
     {
       "id": 2,
-      "start": 61,
-      "stop": 79,
-      "n": "Schouder_links"
+      "start": 107,
+      "stop": 125,
+      "n": "Schouder_rechts"
     },
     {
       "id": 3,
-      "start": 79,
-      "stop": 151,
-      "n": "Hoofd"
+      "start": 125,
+      "stop": 143,
+      "n": "Schouder_links"
     },
     {
       "id": 4,
-      "start": 151,
+      "start": 143,
       "stop": 215,
-      "n": "Front"
+      "n": "Hoofd"
     }
   ]
 }

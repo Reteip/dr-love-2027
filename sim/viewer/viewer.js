@@ -865,6 +865,38 @@ function fillSelect(sel, items, first) {
   for (const { id, n } of items) sel.add(new Option(n, id));
   sel.value = v;
 }
+// WLED's fxdata flags: 2 = made for a matrix (2D), 1 or none = strip (1D), 0 = single pixel.
+function fxDims(fx) {
+  const f = (adminMeta?.fxdata?.[fx] ?? '').split(';')[3] ?? '';
+  const d2 = f.includes('2');
+  return { d2, d1: f.includes('1') || !d2 };
+}
+const MATRIX_MARK = ' ▦';
+function fillFx(items) {
+  const sel = ADM('fx'), v = sel.value;
+  sel.length = 0;
+  sel.textContent = '';
+  if (!adminMeta?.fxdata?.length) {
+    for (const { id, n } of items) sel.add(new Option(n, id));
+  } else {
+    for (const [label, want] of [['Matrix-effecten ▦ (2D)', true], ['Strip-effecten (1D)', false]]) {
+      const g = document.createElement('optgroup');
+      g.label = label;
+      for (const { id, n } of items) if (fxDims(id).d2 === want) g.append(new Option(want ? n + MATRIX_MARK : n, id));
+      sel.append(g);
+    }
+  }
+  sel.value = v;
+}
+const isMatrix = s => (s.stopY ?? 1) - (s.startY ?? 0) > 1;
+function showFxDims(fx, segs) {
+  if (!adminMeta?.fxdata?.length) { ADM('fxdim').textContent = ''; return; }
+  const d = fxDims(fx);
+  const strips = segs.some(s => !isMatrix(s));
+  ADM('fxdim').textContent = d.d2
+    ? `▦ matrix-effect${!d.d1 && strips ? ' · alleen zinvol op de Matrix' : ''}`
+    : `strip-effect${segs.some(isMatrix) ? ' · op de Matrix uitgerekt' : ''}`;
+}
 const presetItems = () => (adminMeta?.presets || []).map(p => ({ id: p.id, n: `${p.id} · ${p.n}` }));
 const presetName = id => adminMeta?.presets.find(p => p.id === id)?.n;
 
@@ -882,7 +914,7 @@ function applyMeta(m) {
   adminMeta = m;
   const named = list => (list || []).map((n, id) => ({ id, n })).filter(x => x.n && x.n !== 'RSVD' && x.n !== '-')
     .map(x => ({ id: x.id, n: x.n.split('@')[0] })).sort((a, b) => (a.id === 0 ? -1 : b.id === 0 ? 1 : a.n.localeCompare(b.n)));
-  fillSelect(ADM('fx'), named(m.effects));
+  fillFx(named(m.effects));
   fillSelect(ADM('pal'), named(m.palettes));
   showPal();
   fillSelect(ADM('ps'), presetItems(), '–');
@@ -928,6 +960,7 @@ function updateAdmin(st) {
   const sel = (st.seg || []).filter(s => s.sel);
   ADM('fxfor').textContent = sel.length > 1 ? `(${sel.length} segmenten)` : `(${seg.n || `segment ${seg.id}`})`;
   setVal(ADM('fx'), seg.fx);
+  showFxDims(seg.fx, sel.length ? sel : [seg]);
   setVal(ADM('pal'), seg.pal);
   renderFxControls(seg);
   setChk(ADM('rev'), seg.rev);

@@ -4,7 +4,7 @@ Eigen WLED-usermod voor Dr Love, Carnaval 2027. De upstream WLED-bron blijft ong
 
 ## Kloppend pixelhart
 
-Kies preset **2 – Dr Love - Kloppend hart**. Die zet Front en alle vier stripsegmenten
+Kies preset **2 – Dr Love - Kloppend hart**. Die zet Matrix en alle vier stripsegmenten
 (Bak, Schouder rechts/links, Hoofd) op **Dr Love Heart** in rood, 72 BPM. Op de 8x8-matrix
 verschijnt een getekend pixelhart dat tweemaal per hartslag groter en feller wordt.
 De strips pulseren op dezelfde hartslag; tussen de slagen blijft een zachte gloed.
@@ -12,8 +12,8 @@ De COB-stroboscoop staat hier volledig los van.
 
 - Kleur: de eerste WLED-kleur per segment; kies rood voor het rode hart en rode strips.
 - Tempo: **Heart rate (40-200 BPM)**, standaard 72 BPM (sliderwaarde 51; 255 = 200 BPM).
-- Zolang het hoofdsegment (Front) dit effect gebruikt, bepaalt zijn temposlider
-  het ritme van alle segmenten met **Dr Love Heart**, ook als alleen Front geselecteerd is.
+- Zolang het hoofdsegment (Matrix) dit effect gebruikt, bepaalt zijn temposlider
+  het ritme van alle segmenten met **Dr Love Heart**, ook als alleen Matrix geselecteerd is.
 - Alle deelnemers gebruiken dezelfde frameklok, niet een eigen timer per segment.
   Een later ingeschakeld segment valt dus direct in hetzelfde ritme.
 - Andere effecten blijven normaal werken. Als het hoofdsegment een ander effect
@@ -23,7 +23,7 @@ De COB-stroboscoop staat hier volledig los van.
 
 ### Groene ECG-lijn
 
-Vink **ECG line** aan bij het effect op Front om een hartmonitorlijn over het hart te
+Vink **ECG line** aan bij het effect op Matrix om een hartmonitorlijn over het hart te
 laten lopen; uitvinken verbergt hem. De lijn schuift continu naar links, zes kolommen
 per hartslag; de piek staat precies midden op de matrix wanneer het hart groot wordt. Kleur: de tweede effectkleur
 (**ECG line**); zwart betekent groen. De strips negeren de optie.
@@ -36,12 +36,12 @@ Preset **3 – Dr Love - Hart + ECG-lijn** is preset 2 met de lijn aan.
 
 ### Flatline
 
-Vink **Flatline** aan bij het effect op Front. Het hart stopt met kloppen en de rustgloed
+Vink **Flatline** aan bij het effect op Matrix. Het hart stopt met kloppen en de rustgloed
 dooft in 1,5 seconde uit, net als de strips. Over het midden van de matrix staat een vlakke groene lijn,
 ook als **ECG line** uit staat. Uitvinken laat het hart direct weer kloppen.
 Preset **4 – Dr Love - Flatline** is preset 3 met Flatline aan.
 
-Handmatig kan ook: kies **Dr Love Heart** op Front en op de vier stripsegmenten.
+Handmatig kan ook: kies **Dr Love Heart** op Matrix en op de vier stripsegmenten.
 WLED kent het effect bij het opstarten een vrij nummer toe (nu 142). Presets bewaren
 dat nummer; voeg je later effecten of usermods toe, controleer preset 2 dan opnieuw.
 
@@ -214,7 +214,7 @@ State: `{"DrLove":{"tap":true,"bpm":96,"pulse":false}}`.
 
 Usermod **DrLove Games** (`drlove_games.cpp`, logica in `games/`) gebruikt de twee arcadeknoppen
 (WLED-knop `arc1` = 1 en `arc2` = 2). Tijdens een spel tekent hij over het gedimde effect heen
-(`background`, 0–255): Front = cijfers en iconen, schouders = meters (ARC1 links, ARC2 rechts),
+(`background`, 0–255): Matrix = cijfers en iconen, schouders = meters (ARC1 links, ARC2 rechts),
 hoofdband = rad/lading, bak-bovenrand = status (bij bier tappen loopt de hele bak-rand vol). Het werkt ook met één speler.
 
 - **ARC1 lang** opent het menu. Daarin blader je met **ARC1 kort** (terug) en **ARC2 kort** (vooruit);

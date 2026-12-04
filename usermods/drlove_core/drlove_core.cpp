@@ -98,7 +98,7 @@ void mode_dr_love_heart() {
   uint8_t pulse = std::max(heartPulse(phase, 0, 255), heartPulse(phase, 240, 200));
   uint8_t light = 24 + unsigned(pulse) * 231 / 255;
 
-  // Flatline: the heart stops and its resting glow fades out; Front's checkbox drives all segments.
+  // Flatline: the heart stops and its resting glow fades out; Matrix's checkbox drives all segments.
   const bool flat = main.mode == heartEffect ? main.check3 : SEGMENT.check3;
   if (flat != bool(SEGENV.aux0)) {
     SEGENV.aux0 = flat;

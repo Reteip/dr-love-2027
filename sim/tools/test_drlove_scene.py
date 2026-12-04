@@ -53,7 +53,7 @@ class CostumeSceneTests(unittest.TestCase):
         self.assertEqual(ledmap["map"][64:], list(range(171)))
         self.assertEqual(sorted(ledmap["map"]), list(range(235)))
         self.assertEqual(segments, [
-            {"id": 0, "start": 0, "stop": 8, "startY": 0, "stopY": 8, "n": "Front"},
+            {"id": 0, "start": 0, "stop": 8, "startY": 0, "stopY": 8, "n": "Matrix"},
             {"id": 1, "start": 64, "stop": 113, "n": "Bak_rondom"},
             {"id": 2, "start": 113, "stop": 138, "n": "Schouder_rechts"},
             {"id": 3, "start": 138, "stop": 163, "n": "Schouder_links"},

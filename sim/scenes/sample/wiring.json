@@ -35,7 +35,7 @@
           "reverse": false
         },
         {
-          "name": "Front",
+          "name": "Matrix",
           "matrix": "LED_WS2812B_8x8_Front",
           "order": "index",
           "reverse": false

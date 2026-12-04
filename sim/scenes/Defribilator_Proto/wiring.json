@@ -26,7 +26,7 @@
     "Zichtbare onderdelen uit Fusion: Defribilator_Proto. Rode labjas en hartjesbroek zijn een gestileerd referentiemodel.",
     "De hoofdband is alleen in de simulator op het hoofd geplaatst. Fusion is niet gewijzigd.",
     "Stripposities zijn uit de CAD-mesh benaderd; beginpunten en richting nog controleren. De 64 matrixposities komen uit de verborgen Fusion-markers.",
-    "Bak_rondom is 49 LED's (hele ring van ~818 mm bij 60/m); schouderstrips zijn 25 LED's (~177 mm bij 144/m, 5 cm verlengd in Fusion); daardoor 235 WLED-adressen: Bak 0-48, Schouder_r 49-73, Schouder_l 74-98, Hoofd 99-170, Front 171-234. Andere aantallen nog controleren tegen de echte strips.",
+    "Bak_rondom is 49 LED's (hele ring van ~818 mm bij 60/m); schouderstrips zijn 25 LED's (~177 mm bij 144/m, 5 cm verlengd in Fusion); daardoor 235 WLED-adressen: Bak 0-48, Schouder_r 49-73, Schouder_l 74-98, Hoofd 99-170, Matrix 171-234. Andere aantallen nog controleren tegen de echte strips.",
     "COB-strips (bak-goot en beide pads) hangen niet aan WLED maar aan een eigen driver; in de simulator knipperen ze als stroboscoop zolang de witte knop bij de linkerduim (linkerpad) ingedrukt is; het witte PLA eromheen (klep, bak, pad-diffusers) licht mee op."
   ],
   "lights": [
@@ -356,7 +356,7 @@
           }
         },
         {
-          "name": "Front",
+          "name": "Matrix",
           "matrix": "LED_WS2812B_8x8_Front",
           "order": "index",
           "display_offset": [
