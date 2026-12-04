@@ -82,6 +82,15 @@
     .colrow b { width: 12px; font-size: 11px; }
     #adm-backups { font-size: 11px; color: #888; }
     #aedstatus { font-size: 12px; margin-top: 4px; }
+    #help { font-size: 12px; color: #ccc; }
+    #help details { margin: 4px 0; }
+    #help summary { font-size: 12px; color: #ff4f8b; }
+    #help p, #help ul { margin: 4px 0; }
+    #help ul { padding-left: 16px; }
+    #help table { border-collapse: collapse; width: 100%; margin: 4px 0; }
+    #help th, #help td { text-align: left; vertical-align: top; padding: 2px 4px; border-bottom: 1px solid #333; }
+    #help th { color: #999; font-weight: 600; }
+    #help td:first-child { white-space: nowrap; color: #fff; }
     #build { font-size: 10px; color: #777; margin-top: 8px; }
     #aed button { padding: 3px 5px; }
     #aed .btnrow span { min-width: 0; }
@@ -131,6 +140,77 @@
       <div id="aed"></div>
       <div id="aedstatus"></div>
     </details>
+    <details id="sec-help">
+      <summary>Handleiding</summary>
+      <div id="help">
+        <details>
+          <summary>Knoppen op het pak</summary>
+          <p>Op elke pad zitten drie witte knoppen: <b>&lt;</b> dicht bij het lichaam, <b>&gt;</b> van het lichaam af en
+            <b>D</b> bij de duim. Links is de <b>S</b>ternum-pad, rechts de <b>A</b>pex-pad.</p>
+          <table>
+            <tr><th>Knop</th><th>Wat</th></tr>
+            <tr><td>S&lt; S&gt; A&lt; A&gt;</td><td>preset kiezen: <b>kort</b>, <b>lang</b> (≥ 0,6 s) of <b>2x</b> (binnen 0,35 s)</td></tr>
+            <tr><td>AD</td><td>tap-tempo, zie hieronder</td></tr>
+            <tr><td>SD</td><td>stroboscoop zolang ingedrukt; de LEDs flitsen mee</td></tr>
+            <tr><td>ARC1 ARC2</td><td>arcadeknoppen voor de spellen</td></tr>
+            <tr><td>PWR</td><td>alles aan/uit</td></tr>
+          </table>
+          <p>Welke preset onder welke knop zit, zie je en wijzig je in <b>Beheer → Mapping</b>.
+            Kort reageert pas na 0,35 s, omdat het pak eerst wacht of er een tweede druk komt.</p>
+        </details>
+        <details>
+          <summary>Tap-tempo (AD)</summary>
+          <p>Tik met <b>AD</b> op de maat. Vanaf de 2e tik volgt alles jouw tempo (40–200 BPM).</p>
+          <ul>
+            <li>Het <b>Dr Love-hart</b> klopt precies op jouw tikken.</li>
+            <li>Effecten met een snelheid gaan sneller of langzamer mee.</li>
+            <li>Presets met <i>beat-puls</i> (vinkje in Beheer) knipperen ook op de maat.</li>
+            <li><b>AD lang</b> of een andere preset: terug naar het eigen tempo.</li>
+            <li>Een pauze van meer dan 2 s of een grote sprong begint het tellen opnieuw.</li>
+          </ul>
+        </details>
+        <details>
+          <summary>Spellen (ARC1 / ARC2)</summary>
+          <ul>
+            <li><b>ARC1 lang</b>: menu openen.</li>
+            <li><b>ARC1 kort</b> / <b>ARC2 kort</b>: bladeren (terug / vooruit).</li>
+            <li><b>ARC1 lang</b>: spel kiezen. <b>ARC2 lang</b>: menu sluiten.</li>
+            <li>Na afloop: ARC1 kort = opnieuw, ARC2 kort = menu, ARC2 lang = stoppen.</li>
+          </ul>
+          <table>
+            <tr><th>Spel</th><th>Hoe</th></tr>
+            <tr><td>Liefdesmeter</td><td>samen vasthouden (ieder een knop); met z'n tweeën +10</td></tr>
+            <tr><td>Alcoholmeter</td><td>3 s "blazen" (vasthouden); 0,0–3,5 ‰</td></tr>
+            <tr><td>Hartslag-match</td><td>kijk 4 slagen, tik er daarna 8 mee</td></tr>
+            <tr><td>Reactie</td><td>druk zodra het groen wordt; te vroeg = de ander wint</td></tr>
+            <tr><td>Sprint</td><td>5 s zo vaak mogelijk drukken, ARC1 tegen ARC2</td></tr>
+            <tr><td>Defibrilleer</td><td>laat los in de groene zone; raak = flits en hartslag, 3× mis = flatline</td></tr>
+            <tr><td>Rad van liefde</td><td>draait 4 s: kus, knuffel, shotje, dansje, selfie of hartje</td></tr>
+          </table>
+          <p>Front = cijfers en iconen, schouders = meters (ARC1 links, ARC2 rechts), hoofdband = rad of lading.
+            Alles werkt ook met één speler. Een spel stopt bij een andere preset, als het pak uitgaat of na 30 s zonder drukken.</p>
+        </details>
+        <details>
+          <summary>Simulator bedienen</summary>
+          <table>
+            <tr><th>Toets</th><th>Knop</th></tr>
+            <tr><td>Q / W</td><td>S&lt; / S&gt;</td></tr>
+            <tr><td>A / S / D</td><td>A&lt; / A&gt; / AD</td></tr>
+            <tr><td>E</td><td>SD (stroboscoop)</td></tr>
+            <tr><td>Z / X</td><td>ARC1 / ARC2</td></tr>
+            <tr><td>1 / 2</td><td>TOP1 / TOP2</td></tr>
+            <tr><td>P</td><td>PWR</td></tr>
+            <tr><td>H</td><td>menu verbergen / tonen</td></tr>
+          </table>
+          <p>Houd een toets net zo lang in als de echte knop. Je kunt ook op de knoppen in het 3D-model klikken
+            (ingedrukt houden = lang). Slepen draait, scrollen of knijpen zoomt.</p>
+          <p>▾ toont alleen de AED-bediening, ✕ verbergt het menu en ⚙ Beheer opent presets, segmenten en de mapping.</p>
+        </details>
+        <details id="help-model">
+          <summary>Over het model</summary>
+        </details>
+      </div>
+    </details>
     <div id="build"></div>
   </div>
   <div id="adminpanel" class="panel hidden">
@@ -171,6 +251,6 @@
     <div id="popbody"></div>
   </div></div>
   <div id="hover"></div>
-  <script type="module" src="viewer.js?v=40"></script>
+  <script type="module" src="viewer.js?v=41"></script>
 </body>
 </html>

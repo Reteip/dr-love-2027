@@ -144,19 +144,13 @@ async function loadScene() {
     `${ledmap ? `, ledmap ${ledmap.width}x${ledmap.height}` : ''}<br><small>${counts}</small>` +
     (data.source === 'sample' ? '<p><small>Gestileerde persoon met rode labjas en hartjesbroek; ' +
       'nog geen Fusion-geometrie. COB is alleen visueel, niet gekoppeld aan WLED.</small></p>' : '');
-  if (data.notes?.length) {
-    const details = document.createElement('details');
-    const summary = document.createElement('summary');
-    summary.textContent = 'Over het model en de LED-mapping';
-    details.appendChild(summary);
-    for (const note of data.notes) {
-      const paragraph = document.createElement('p');
-      const small = document.createElement('small');
-      small.textContent = note;
-      paragraph.appendChild(small);
-      details.appendChild(paragraph);
-    }
-    $('sceneinfo').appendChild(details);
+  const model = $('help-model');
+  model.querySelectorAll('p').forEach(p => p.remove());
+  model.hidden = !data.notes?.length;
+  for (const note of data.notes || []) {
+    const paragraph = document.createElement('p');
+    paragraph.textContent = note;
+    model.appendChild(paragraph);
   }
 
   sceneZUp = (data.up || 'z') === 'z';
