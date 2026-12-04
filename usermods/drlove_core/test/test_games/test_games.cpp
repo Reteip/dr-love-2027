@@ -48,7 +48,7 @@ void test_menu_open_browse_and_exit() {
   hold(0, LONG_MS + 50);
   TEST_ASSERT_EQUAL(State::Menu, e.getState());
   tap(1);
-  TEST_ASSERT_EQUAL(Game::Alcohol, e.getGame());
+  TEST_ASSERT_EQUAL(Game::Beer, e.getGame());
   tap(0);
   tap(0);
   TEST_ASSERT_EQUAL(Game::Wheel, e.getGame());   // wraps around
@@ -56,10 +56,65 @@ void test_menu_open_browse_and_exit() {
   TEST_ASSERT_FALSE(e.active());
 }
 
-void test_menu_times_out() {
+void test_games_do_not_time_out() {
   hold(0, LONG_MS + 50);
-  step(MENU_TIMEOUT_MS + 100);
-  TEST_ASSERT_FALSE(e.active());
+  step(120000);
+  TEST_ASSERT_EQUAL(State::Menu, e.getState());
+  hold(1, LONG_MS + 50);   // close the menu
+  openGame(Game::Beer);
+  step(120000);
+  TEST_ASSERT_EQUAL(State::Play, e.getState());
+}
+
+// Time until the glass is full, found by pouring once and overflowing.
+uint32_t beerFullMs() {
+  Engine probe = e;
+  uint32_t t = now;
+  probe.press(0, true, t);
+  while (probe.getState() == State::Play && probe.getPoints(0) == 0) probe.tick(t += 1);
+  return t - now - 1;
+}
+
+void test_beer_stop_when_full_scores_100() {
+  openGame(Game::Beer);
+  const uint32_t full = beerFullMs();
+  TEST_ASSERT_TRUE(full >= 2200 && full < 3500);
+  e.press(0, true, now);
+  now += full;
+  e.tick(now);
+  e.press(0, false, now);
+  step(3000);
+  TEST_ASSERT_EQUAL(State::Result, e.getState());
+  TEST_ASSERT_EQUAL(100, e.getScore());
+  TEST_ASSERT_EQUAL(-1, e.getWinner());
+}
+
+void test_beer_overflow_and_closest_wins() {
+  openGame(Game::Beer);
+  const uint32_t full = beerFullMs();
+  e.press(0, true, now);
+  e.press(1, true, now);
+  now += full / 2;
+  e.tick(now);
+  e.press(1, false, now);   // B stops at half
+  step(full);               // A keeps pouring and overflows
+  TEST_ASSERT_EQUAL(State::Result, e.getState());
+  TEST_ASSERT_EQUAL(-1, e.getPoints(0));
+  TEST_ASSERT_EQUAL(50, e.getPoints(1));
+  TEST_ASSERT_EQUAL(1, e.getWinner());
+  TEST_ASSERT_EQUAL(50, e.getScore());
+}
+
+void test_beer_second_player_may_follow() {
+  openGame(Game::Beer);
+  const uint32_t full = beerFullMs();
+  hold(0, full * 8 / 10);
+  step(1000);
+  TEST_ASSERT_EQUAL(State::Play, e.getState());   // B may still start
+  hold(1, full * 9 / 10);
+  step(20);
+  TEST_ASSERT_EQUAL(State::Result, e.getState());
+  TEST_ASSERT_EQUAL(1, e.getWinner());
 }
 
 void test_select_long_press_does_not_leak_into_game() {
@@ -197,7 +252,10 @@ void test_draw_number_with_point() {
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_menu_open_browse_and_exit);
-  RUN_TEST(test_menu_times_out);
+  RUN_TEST(test_games_do_not_time_out);
+  RUN_TEST(test_beer_stop_when_full_scores_100);
+  RUN_TEST(test_beer_overflow_and_closest_wins);
+  RUN_TEST(test_beer_second_player_may_follow);
   RUN_TEST(test_select_long_press_does_not_leak_into_game);
   RUN_TEST(test_love_meter_two_players);
   RUN_TEST(test_love_meter_release_restarts);

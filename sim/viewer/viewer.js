@@ -1318,3 +1318,14 @@ fetch('../version.json', { cache: 'no-store' }).then(r => r.ok ? r.json() : null
   const t = v && new Date(v.built);
   $('build').textContent = v ? `versie ${v.version} · gebouwd ${t.toLocaleString('nl-NL', { dateStyle: 'medium', timeStyle: 'short' })}` : 'versie: lokaal (repo)';
 });
+
+// Game icons in the manual: 8x8 bitmaps (hex rows, bit 7 = left), same as on the front matrix.
+for (const icon of document.querySelectorAll('.gicon[data-rows]')) {
+  const hex = icon.dataset.rows;
+  let rects = '';
+  for (let y = 0; y < 8; y++) {
+    const row = parseInt(hex.slice(y * 2, y * 2 + 2), 16);
+    for (let x = 0; x < 8; x++) if (row & (0x80 >> x)) rects += `<rect x="${x}" y="${y}" width="0.9" height="0.9"/>`;
+  }
+  icon.innerHTML = `<svg viewBox="0 0 8 8" fill="currentColor">${rects}</svg>`;
+}

@@ -10,6 +10,9 @@
 #ifndef DRLOVE_FRONT_START
   #define DRLOVE_FRONT_START 0      // 8x8 front matrix
 #endif
+#ifndef DRLOVE_RIM_START
+  #define DRLOVE_RIM_START 64       // Bak_rondom (49 LEDs)
+#endif
 #ifndef DRLOVE_TOP_START
   #define DRLOVE_TOP_START 76       // top edge of Bak_rondom (13 LEDs)
 #endif
@@ -144,6 +147,7 @@ class DrLoveGames : public Usermod {
       if (frame.frontOn)
         for (uint8_t i = 0; i < g::FRONT_N && DRLOVE_FRONT_START + i < length; i++)
           strip.setPixelColor(DRLOVE_FRONT_START + i, frame.front[i]);
+      paintRun(DRLOVE_RIM_START, frame.rim, g::RIM_N, length);
       paintRun(DRLOVE_TOP_START, frame.top, g::TOP_N, length);
       paintRun(DRLOVE_BAR_A_START, frame.bar[0], g::BAR_N, length);
       paintRun(DRLOVE_BAR_B_START, frame.bar[1], g::BAR_N, length);

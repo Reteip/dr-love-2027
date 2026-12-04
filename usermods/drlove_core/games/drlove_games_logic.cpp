@@ -24,6 +24,9 @@ const uint8_t ICON_X[8] = {0x81, 0x42, 0x24, 0x18, 0x18, 0x24, 0x42, 0x81};
 const uint8_t ICON_SMILE[8] = {0x3C, 0x42, 0xA5, 0x81, 0xA5, 0x99, 0x42, 0x3C};
 const uint8_t ICON_NOTE[8] = {0x1F, 0x11, 0x11, 0x11, 0x33, 0x77, 0x66, 0x00};
 
+constexpr uint32_t C_BEER = rgb(255, 140, 0);
+constexpr uint32_t C_FOAM = rgb(255, 240, 200);
+
 struct GameInfo {
   const char* name;
   const uint8_t* icon;
@@ -31,7 +34,7 @@ struct GameInfo {
 };
 const GameInfo GAMES[uint8_t(Game::Count)] = {
   {"Liefdesmeter", ICON_HEART, C_PINK},
-  {"Alcoholmeter", ICON_MUG, rgb(255, 150, 0)},
+  {"Biertje tappen", ICON_MUG, C_BEER},
   {"Hartslag-match", ICON_ECG, C_RED},
   {"Reactieduel", ICON_BOLT, rgb(255, 255, 0)},
   {"Tik-sprint", ICON_FAST, rgb(0, 200, 255)},
@@ -57,7 +60,9 @@ const uint32_t PLAYER[2] = {COLOR_A, COLOR_B};
 
 constexpr uint32_t LOVE_HOLD_MS = 400;
 constexpr uint32_t LOVE_MEASURE_MS = 3000;
-constexpr uint32_t ALCOHOL_BLOW_MS = 3000;
+constexpr uint32_t BEER_MIN_MS = 2200;          // time to a full glass, same for both players
+constexpr uint32_t BEER_RANGE_MS = 1300;        // extra random part
+constexpr uint32_t BEER_WAIT_MS = 2500;         // how long the other player may still start
 constexpr uint32_t SHORT_FLASH_MS = 900;
 constexpr uint32_t REACTION_MIN_MS = 2000;
 constexpr uint32_t REACTION_MAX_MS = 3000;   // extra random part
@@ -95,11 +100,46 @@ uint8_t triangle(uint32_t t, uint32_t period) {
   return uint8_t(p < half ? p * 255 / half : (period - p) * 255 / half);
 }
 
-uint32_t alcoholColor(uint8_t tenths) {
-  if (tenths < 5) return C_GREEN;
-  if (tenths < 15) return rgb(255, 220, 0);
-  if (tenths < 25) return rgb(255, 100, 0);
-  return C_RED;
+// Height (0 = bottom, 255 = top) and player side (0 = A, left shoulder) of each box rim LED,
+// taken from the Defribilator_Proto scene.
+const uint8_t RIM_HEIGHT[RIM_N] = {
+  9, 29, 50, 71, 92, 113, 134, 155, 175, 196, 217, 238, 252, 255, 255, 255, 255,
+  255, 255, 255, 255, 255, 255, 255, 251, 236, 215, 194, 173, 152, 132, 111, 90, 69,
+  48, 27, 8, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+};
+constexpr uint8_t RIM_SIDE_A_FIRST = 18;   // rim LEDs 18..42 are on player A's side
+constexpr uint8_t RIM_SIDE_A_LAST = 42;
+
+uint8_t rimSide(uint8_t i) { return i >= RIM_SIDE_A_FIRST && i <= RIM_SIDE_A_LAST ? 0 : 1; }
+
+// Fills one player's half of the box rim like a glass; the top row only counts when (nearly) full.
+void fillRim(Frame& f, uint8_t side, uint8_t level, uint32_t color, uint32_t top) {
+  if (!level) return;
+  for (uint8_t i = 0; i < RIM_N; i++) {
+    if (rimSide(i) != side || uint16_t(level) + 6 < RIM_HEIGHT[i]) continue;
+    f.rim[i] = uint16_t(RIM_HEIGHT[i]) + 30 > level ? top : color;
+  }
+}
+
+// Percentage of a full glass; above 100 the beer overflows. The last 1 % counts as exactly full.
+int16_t beerPercent(uint32_t elapsed, uint32_t full) {
+  if (elapsed > full) return -1;
+  if (elapsed * 100 >= full * 99) return 100;
+  return int16_t(elapsed * 100 / full);
+}
+
+// Beer glass filled to level/255 in a 4-column half of the front (side 0 = left).
+void drawGlass(Frame& f, uint8_t side, uint8_t level, bool joined) {
+  const uint8_t x0 = side ? 4 : 0;
+  const uint8_t rows = uint8_t((uint16_t(level) * 8 + 127) / 255);
+  for (uint8_t y = 0; y < 8; y++) {
+    for (uint8_t x = x0; x < x0 + 4; x++) {
+      uint32_t c = 0;
+      if (8 - y <= rows) c = 8 - y == rows ? C_FOAM : C_BEER;
+      else if (x == x0 || x == x0 + 3 || y == 7) c = joined ? rgb(40, 40, 40) : rgb(12, 12, 12);
+      f.front[x + y * FRONT_W] = c;
+    }
+  }
 }
 
 void fillRing(Frame& f, uint8_t level, uint32_t color) {
@@ -191,7 +231,6 @@ void Engine::abort() {
 void Engine::enter(State s, uint32_t now) {
   state = s;
   since = now;
-  lastInput = now;
   // A button still held from the previous screen must be released before it counts again.
   for (uint8_t b = 0; b < 2; b++) {
     if (down[b]) {
@@ -223,6 +262,7 @@ void Engine::startGame(uint32_t now) {
   switch (game) {
     case Game::HeartMatch: target = 60000UL / (70 + random(71)); break;
     case Game::Reaction: target = REACTION_MIN_MS + random(REACTION_MAX_MS); break;
+    case Game::Beer: target = BEER_MIN_MS + random(BEER_RANGE_MS); break;
     default: break;
   }
 }
@@ -235,7 +275,6 @@ void Engine::finish(int16_t value, int8_t win, uint32_t now) {
 
 void Engine::press(uint8_t btn, bool isDown, uint32_t now) {
   if (btn > 1 || isDown == down[btn]) return;
-  lastInput = now;
   down[btn] = isDown;
   if (isDown) {
     downAt[btn] = now;
@@ -260,20 +299,14 @@ void Engine::tick(uint32_t now) {
     }
   }
   switch (state) {
-    case State::Idle: break;
-    case State::Menu:
-      if (now - lastInput >= MENU_TIMEOUT_MS) enter(State::Idle, now);
-      break;
+    // No timeouts: a game only ends with ARC2 long, another preset or WLED off.
     case State::Intro:
       if (now - since >= INTRO_MS) enter(State::Play, now);
       break;
     case State::Play:
-      if (now - lastInput >= PLAY_TIMEOUT_MS) enter(State::Idle, now);
-      else playTick(now);
+      playTick(now);
       break;
-    case State::Result:
-      if (now - lastInput >= RESULT_TIMEOUT_MS) enter(State::Idle, now);
-      break;
+    default: break;
   }
 }
 
@@ -305,6 +338,13 @@ void Engine::onDown(uint8_t btn, uint32_t now) {
   if (state != State::Play) return;
   const uint8_t bit = uint8_t(1u << btn);
   switch (game) {
+    case Game::Beer:
+      if (!count[btn]) {     // 0 = not started, 1 = pouring, 2 = done
+        count[btn] = 1;
+        mark[btn] = now;
+        players |= bit;
+      }
+      break;
     case Game::HeartMatch:
       if (phase == 1) {
         taps[btn].tap(now);
@@ -343,6 +383,11 @@ void Engine::onDown(uint8_t btn, uint32_t now) {
 
 void Engine::onUp(uint8_t btn, uint32_t now) {
   if (state != State::Play) return;
+  if (game == Game::Beer && count[btn] == 1) {
+    points[btn] = beerPercent(now - mark[btn], target);
+    count[btn] = 2;
+    setPhase(1, now);
+  }
   if (game == Game::Defib && phase == 0 && count[0] && btn == outcome) {
     const uint8_t level = triangle(now - mark[0], DEFIB_PERIOD_MS);
     count[0] = 0;
@@ -382,31 +427,21 @@ void Engine::playTick(uint32_t now) {
       }
       break;
 
-    case Game::Alcohol:
-      if (phase == 0) {
-        for (uint8_t b = 0; b < 2; b++) {
-          if (held(b) && now - downAt[b] >= 200) {
-            outcome = b;
-            setPhase(1, now);
-            break;
-          }
+    case Game::Beer: {
+      for (uint8_t b = 0; b < 2; b++) {
+        if (count[b] == 1 && now - mark[b] > target) {   // overflow
+          points[b] = -1;
+          count[b] = 2;
+          setPhase(1, now);
         }
-      } else if (phase == 1) {
-        if (!held(outcome)) {
-          setPhase(2, now);   // released too early
-        } else if (t >= ALCOHOL_BLOW_MS) {
-          const uint32_t r = random(100);
-          int16_t v;
-          if (r < 20) v = int16_t(random(5));
-          else if (r < 70) v = int16_t(5 + random(10));
-          else if (r < 95) v = int16_t(15 + random(10));
-          else v = int16_t(25 + random(11));
-          finish(v, -1, now);
-        }
-      } else if (t >= SHORT_FLASH_MS) {
-        setPhase(0, now);
       }
+      if (!players || count[0] == 1 || count[1] == 1) break;
+      if (players != 3 && now - phaseAt < BEER_WAIT_MS) break;
+      int8_t win = -1;
+      if (players == 3 && points[0] != points[1]) win = points[0] > points[1] ? 0 : 1;
+      finish(points[0] > points[1] ? points[0] : points[1], win, now);
       break;
+    }
 
     case Game::HeartMatch:
       if (phase == 0) {
@@ -469,6 +504,7 @@ void Engine::render(uint32_t now, Frame& f) const {
     for (uint8_t i = 0; i < BAR_N; i++) f.bar[s][i] = 0;
   for (uint8_t i = 0; i < RING_N; i++) f.ring[i] = 0;
   for (uint8_t i = 0; i < TOP_N; i++) f.top[i] = 0;
+  for (uint8_t i = 0; i < RIM_N; i++) f.rim[i] = 0;
   f.flash = false;
   f.frontOn = state != State::Idle;
   switch (state) {
@@ -514,21 +550,29 @@ void Engine::renderPlay(uint32_t now, Frame& f) const {
       }
       break;
 
-    case Game::Alcohol:
-      if (phase == 0) {
-        drawIcon(f, ICON_MUG, scale(rgb(255, 150, 0), uint8_t(80 + triangle(now, 1000) * 175 / 255)));
-      } else if (phase == 1) {
-        const uint8_t progress = uint8_t(t >= ALCOHOL_BLOW_MS ? 255 : t * 255 / ALCOHOL_BLOW_MS);
-        drawIcon(f, ICON_MUG, rgb(80, 50, 0));
-        const uint8_t rows = uint8_t(progress * 7 / 255);
-        for (uint8_t y = 7 - rows; y < 7; y++)
-          for (uint8_t x = 0; x < 8; x++)
-            if (ICON_MUG[y] & (0x80 >> x)) f.front[x + y * FRONT_W] = y == 7 - rows ? C_WHITE : rgb(255, 150, 0);
-        const uint8_t wobble = uint8_t(hash(now / 70) % 40);
-        const uint8_t level = uint8_t(progress > wobble ? progress - wobble : 0);
-        fillBar(f, outcome, level, alcoholColor(uint8_t(level * 35 / 255)));
-      } else {
-        drawIcon(f, ICON_X, C_RED);
+    case Game::Beer:
+      for (uint8_t b = 0; b < 2; b++) {
+        const bool joined = players & (1 << b);
+        uint8_t level = 0;
+        if (count[b] == 1) {
+          const uint32_t e = now - mark[b];
+          level = uint8_t(e >= target ? 255 : e * 255 / target);
+        } else if (count[b] == 2 && points[b] >= 0) {
+          level = uint8_t(points[b] * 255 / 100);
+        }
+        if (count[b] == 2 && points[b] < 0) {
+          const bool on = (t / 150) % 2 == 0;
+          drawGlass(f, b, 255, true);
+          for (uint8_t i = 0; i < BAR_N; i++) f.bar[b][i] = on ? C_FOAM : C_RED;
+          fillRim(f, b, 255, on ? C_RED : C_FOAM, on ? C_RED : C_FOAM);
+          continue;
+        }
+        drawGlass(f, b, level, joined || count[b] == 0);
+        f.bar[b][BAR_N - 1] = rgb(40, 40, 40);   // rim of the glass
+        fillBar(f, b, level, C_BEER);
+        fillRim(f, b, level, C_BEER, C_FOAM);
+        const uint16_t n = (uint16_t(level) * BAR_N + 127) / 255;
+        if (n) f.bar[b][n - 1] = C_FOAM;
       }
       break;
 
@@ -624,12 +668,23 @@ void Engine::renderResult(uint32_t now, Frame& f) const {
       fillRing(f, uint8_t(score * 255 / 100), C_PINK);
       break;
 
-    case Game::Alcohol: {
-      const uint32_t c = alcoholColor(uint8_t(score));
-      drawNumber(f, uint8_t(score), c, true);
-      fillBar(f, outcome, uint8_t(score * 255 / 35), c);
+    case Game::Beer:
+      if (score < 0) drawIcon(f, ICON_X, C_RED);
+      else if (score >= 100) drawIcon(f, ICON_MUG, blink ? C_BEER : C_FOAM);
+      else drawNumber(f, uint8_t(score), winner >= 0 ? winColor : C_BEER);
+      for (uint8_t b = 0; b < 2; b++) {
+        if (!(players & (1 << b))) continue;
+        if (points[b] < 0) {
+          if (blink) for (uint8_t i = 0; i < BAR_N; i++) f.bar[b][i] = C_RED;
+          if (blink) fillRim(f, b, 255, C_RED, C_RED);
+          continue;
+        }
+        const uint32_t c = winner < 0 || winner == b ? C_BEER : scale(C_BEER, 60);
+        fillRim(f, b, uint8_t(points[b] * 255 / 100), c, winner == b && blink ? PLAYER[b] : C_FOAM);
+        if (winner != b || blink) fillBar(f, b, uint8_t(points[b] * 255 / 100), c);
+        else fillBar(f, b, uint8_t(points[b] * 255 / 100), PLAYER[b]);
+      }
       break;
-    }
 
     case Game::HeartMatch:
     case Game::Sprint:

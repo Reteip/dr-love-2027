@@ -91,6 +91,8 @@
     #help th, #help td { text-align: left; vertical-align: top; padding: 2px 4px; border-bottom: 1px solid #333; }
     #help th { color: #999; font-weight: 600; }
     #help td:first-child { white-space: nowrap; color: #fff; }
+    .gicon { display: inline-block; width: 16px; height: 16px; margin-right: 6px; vertical-align: -3px; background: #111; border-radius: 2px; }
+    .gicon svg { display: block; width: 100%; height: 100%; }
     #build { font-size: 10px; color: #777; margin-top: 8px; }
     #aed button { padding: 3px 5px; }
     #aed .btnrow span { min-width: 0; }
@@ -179,16 +181,16 @@
           </ul>
           <table>
             <tr><th>Spel</th><th>Hoe</th></tr>
-            <tr><td>Liefdesmeter</td><td>samen vasthouden (ieder een knop); met z'n tweeën +10</td></tr>
-            <tr><td>Alcoholmeter</td><td>3 s "blazen" (vasthouden); 0,0–3,5 ‰</td></tr>
-            <tr><td>Hartslag-match</td><td>kijk 4 slagen, tik er daarna 8 mee</td></tr>
-            <tr><td>Reactie</td><td>druk zodra het groen wordt; te vroeg = de ander wint</td></tr>
-            <tr><td>Sprint</td><td>5 s zo vaak mogelijk drukken, ARC1 tegen ARC2</td></tr>
-            <tr><td>Defibrilleer</td><td>laat los in de groene zone; raak = flits en hartslag, 3× mis = flatline</td></tr>
-            <tr><td>Rad van liefde</td><td>draait 4 s: kus, knuffel, shotje, dansje, selfie of hartje</td></tr>
+            <tr><td><i class="gicon" data-rows="66FFFFFF7E3C1800" style="color:#ff145a"></i>Liefdesmeter</td><td>samen vasthouden (ieder een knop); met z'n tweeën +10</td></tr>
+            <tr><td><i class="gicon" data-rows="787C7A7A7A7C7800" style="color:#ff8c00"></i>Biertje tappen</td><td>vasthouden = tappen, loslaten als het glas vol is; te laat = overgestroomd. Dichtst bij 100 % wint</td></tr>
+            <tr><td><i class="gicon" data-rows="00080814D5220000" style="color:#ff0000"></i>Hartslag-match</td><td>kijk 4 slagen, tik er daarna 8 mee</td></tr>
+            <tr><td><i class="gicon" data-rows="0C18307E0C183000" style="color:#ffff00"></i>Reactie</td><td>druk zodra het groen wordt; te vroeg = de ander wint</td></tr>
+            <tr><td><i class="gicon" data-rows="9048241224489000" style="color:#00c8ff"></i>Sprint</td><td>5 s zo vaak mogelijk drukken, ARC1 tegen ARC2</td></tr>
+            <tr><td><i class="gicon" data-rows="0018187E7E181800" style="color:#00ff00"></i>Defibrilleer</td><td>laat los in de groene zone; raak = flits en hartslag, 3× mis = flatline</td></tr>
+            <tr><td><i class="gicon" data-rows="3C42A59999A5423C" style="color:#b400ff"></i>Rad van liefde</td><td>draait 4 s: kus, knuffel, shotje, dansje, selfie of hartje</td></tr>
           </table>
           <p>Front = cijfers en iconen, schouders = meters (ARC1 links, ARC2 rechts), hoofdband = rad of lading.
-            Alles werkt ook met één speler. Een spel stopt bij een andere preset, als het pak uitgaat of na 30 s zonder drukken.</p>
+            Alles werkt ook met één speler. Een spel blijft staan tot ARC2 lang, een andere preset of tot het pak uitgaat.</p>
         </details>
         <details>
           <summary>Simulator bedienen</summary>
@@ -251,6 +253,6 @@
     <div id="popbody"></div>
   </div></div>
   <div id="hover"></div>
-  <script type="module" src="viewer.js?v=41"></script>
+  <script type="module" src="viewer.js?v=42"></script>
 </body>
 </html>

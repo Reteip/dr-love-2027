@@ -215,17 +215,17 @@ State: `{"DrLove":{"tap":true,"bpm":96,"pulse":false}}`.
 Usermod **DrLove Games** (`drlove_games.cpp`, logica in `games/`) gebruikt de twee arcadeknoppen
 (WLED-knop `arc1` = 1 en `arc2` = 2). Tijdens een spel tekent hij over het gedimde effect heen
 (`background`, 0–255): Front = cijfers en iconen, schouders = meters (ARC1 links, ARC2 rechts),
-hoofdband = rad/lading, bak-bovenrand = status. Het werkt ook met één speler.
+hoofdband = rad/lading, bak-bovenrand = status (bij bier tappen loopt de hele bak-rand vol). Het werkt ook met één speler.
 
 - **ARC1 lang** opent het menu. Daarin blader je met **ARC1 kort** (terug) en **ARC2 kort** (vooruit);
   **ARC1 lang** kiest (korte flits, dan start het spel), **ARC2 lang** sluit het menu.
 - Na afloop: ARC1 kort = opnieuw, ARC2 kort = menu, ARC2 lang = stoppen.
-- Een spel stopt ook bij een preset (andere knop), WLED uit, of als er 30 s (uitslag: 20 s) niets gebeurt.
+- Een spel stopt ook bij een preset (andere knop) of als WLED uitgaat; er is geen timeout.
 
 | Spel | Wat |
 |---|---|
 | Liefdesmeter | Houd vast (1 of 2 personen); 30–99 %, soms 100. Met z'n tweeën +10 |
-| Alcoholmeter | 3 s "blazen" (vasthouden); 0,0–3,5 ‰ |
+| Biertje tappen | Houd vast = tappen, loslaten = stoppen. Voorbij vol = overgestroomd (X). Dichtst bij 100 % wint; bak en schouders lopen mee vol (ARC1 links, ARC2 rechts). De ander mag tot 2,5 s later nog beginnen |
 | Hartslag-match | Kijk 4 slagen, tik daarna 8 slagen mee; score = hoe dicht je bij het BPM zat |
 | Reactie | Druk zodra het groen wordt; te vroeg = de ander wint |
 | Sprint | 5 s zo vaak mogelijk drukken, ARC1 tegen ARC2 |

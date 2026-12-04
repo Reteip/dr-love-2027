@@ -14,15 +14,13 @@ constexpr uint8_t FRONT_N = 64;    // 8x8, index x + y * 8, y = 0 at the top
 constexpr uint8_t BAR_N = 25;      // shoulder strips, index 0 at the bottom
 constexpr uint8_t RING_N = 72;     // head ring
 constexpr uint8_t TOP_N = 13;      // top edge of the AED box rim
+constexpr uint8_t RIM_N = 49;      // whole box rim, from bottom right up, over the top, down and back
 
 constexpr uint32_t LONG_MS = 700;
-constexpr uint32_t MENU_TIMEOUT_MS = 30000;
-constexpr uint32_t PLAY_TIMEOUT_MS = 30000;
-constexpr uint32_t RESULT_TIMEOUT_MS = 20000;
 constexpr uint32_t INTRO_MS = 700;
 constexpr uint8_t DEFIB_PRESET = 2;
 
-enum class Game : uint8_t { Love, Alcohol, HeartMatch, Reaction, Sprint, Defib, Wheel, Count };
+enum class Game : uint8_t { Love, Beer, HeartMatch, Reaction, Sprint, Defib, Wheel, Count };
 enum class State : uint8_t { Idle, Menu, Intro, Play, Result };
 
 constexpr uint32_t rgb(uint8_t r, uint8_t g, uint8_t b) {
@@ -41,6 +39,7 @@ struct Frame {
   uint32_t bar[2][BAR_N];
   uint32_t ring[RING_N];
   uint32_t top[TOP_N];
+  uint32_t rim[RIM_N];   // drawn before top
   bool frontOn;
   bool flash;   // whole costume white (defibrillator shock)
 };
@@ -94,7 +93,6 @@ class Engine {
   Game game = Game::Love;
   uint32_t rng = 1;
   uint32_t since = 0;       // time the state began
-  uint32_t lastInput = 0;
   bool down[2] = {false, false};
   uint32_t downAt[2] = {0, 0};
   bool longFired[2] = {false, false};
