@@ -23,6 +23,25 @@ const uint8_t ICON_WHEEL[8] = {0x3C, 0x42, 0xA5, 0x99, 0x99, 0xA5, 0x42, 0x3C};
 const uint8_t ICON_X[8] = {0x81, 0x42, 0x24, 0x18, 0x18, 0x24, 0x42, 0x81};
 const uint8_t ICON_SMILE[8] = {0x3C, 0x42, 0xA5, 0x81, 0xA5, 0x99, 0x42, 0x3C};
 const uint8_t ICON_NOTE[8] = {0x1F, 0x11, 0x11, 0x11, 0x33, 0x77, 0x66, 0x00};
+const uint8_t ICON_8BALL[8] = {0x3C, 0x5E, 0x95, 0x9D, 0x95, 0x9D, 0x42, 0x3C};
+
+// Letters: width, then 5 rows with bit (width - 1) = left column.
+struct Glyph {
+  uint8_t w;
+  uint8_t rows[5];
+};
+const Glyph LETTERS[26] = {
+  {3, {2, 5, 7, 5, 5}}, {3, {6, 5, 6, 5, 6}}, {3, {3, 4, 4, 4, 3}}, {3, {6, 5, 5, 5, 6}},
+  {3, {7, 4, 6, 4, 7}}, {3, {7, 4, 6, 4, 4}}, {3, {3, 4, 5, 5, 3}}, {3, {5, 5, 7, 5, 5}},
+  {3, {7, 2, 2, 2, 7}}, {3, {1, 1, 1, 5, 2}}, {3, {5, 5, 6, 5, 5}}, {3, {4, 4, 4, 4, 7}},
+  {5, {17, 27, 21, 17, 17}}, {4, {9, 13, 11, 9, 9}}, {3, {2, 5, 5, 5, 2}}, {3, {6, 5, 6, 4, 4}},
+  {3, {2, 5, 5, 6, 3}}, {3, {6, 5, 6, 5, 5}}, {3, {3, 4, 2, 1, 6}}, {3, {7, 2, 2, 2, 2}},
+  {3, {5, 5, 5, 5, 7}}, {3, {5, 5, 5, 5, 2}}, {5, {17, 17, 21, 27, 17}}, {3, {5, 5, 2, 5, 5}},
+  {3, {5, 5, 2, 2, 2}}, {3, {7, 1, 2, 4, 7}},
+};
+const Glyph G_SPACE = {2, {0, 0, 0, 0, 0}};
+const Glyph G_EXCL = {1, {1, 1, 1, 0, 1}};
+const Glyph G_QUEST = {3, {6, 1, 2, 0, 2}};
 
 constexpr uint32_t C_BEER = rgb(255, 140, 0);
 constexpr uint32_t C_FOAM = rgb(255, 240, 200);
@@ -40,7 +59,22 @@ const GameInfo GAMES[uint8_t(Game::Count)] = {
   {"Tik-sprint", ICON_FAST, rgb(0, 200, 255)},
   {"Defibrillator", ICON_CROSS, C_GREEN},
   {"Rad van liefde", ICON_WHEEL, rgb(180, 0, 255)},
+  {"Magic 8-ball", ICON_8BALL, rgb(60, 60, 255)},
 };
+
+// Classic 8-ball spread: 0 = yes, 1 = maybe, 2 = no.
+struct Answer {
+  const char* text;
+  uint8_t kind;
+};
+const Answer ANSWERS[EIGHTBALL_N] = {
+  {"JA", 0}, {"ZEKER WETEN", 0}, {"ZONDER TWIJFEL", 0}, {"REKEN ER MAAR OP", 0},
+  {"LIJKT ME WEL", 0}, {"DE DOKTER ZEGT JA", 0}, {"ABSOLUUT", 0}, {"ALLES WIJST OP JA", 0},
+  {"VRAAG HET LATER", 1}, {"MISSCHIEN", 1}, {"EERST EEN BIERTJE", 1}, {"GEEN IDEE", 1},
+  {"KUS EERST DAN ZIEN WE", 1}, {"NEE", 2}, {"VERGEET HET MAAR", 2}, {"ECHT NIET", 2},
+  {"DOKTER ZEGT NEE", 2}, {"REKEN ER NIET OP", 2}, {"NOOIT!", 2}, {"DROOM LEKKER VERDER", 2},
+};
+const uint32_t ANSWER_COLOR[3] = {rgb(0, 255, 60), rgb(255, 200, 0), rgb(255, 0, 0)};
 
 struct WheelInfo {
   const char* name;
@@ -75,6 +109,8 @@ constexpr uint8_t DEFIB_ZONE_HI = 225;
 constexpr uint8_t DEFIB_TRIES = 3;
 constexpr uint32_t SHOCK_MS = 400;
 constexpr uint32_t SPIN_MS = 4000;
+constexpr uint32_t SHAKE_MS = 1800;
+constexpr uint32_t SCROLL_MS = 90;            // per column of scrolling text
 constexpr uint32_t RESULT_DEAD_MS = 800;      // ignore frantic presses right after a game
 
 uint32_t scale(uint32_t c, uint8_t level) {
@@ -147,6 +183,23 @@ void fillRing(Frame& f, uint8_t level, uint32_t color) {
   for (uint8_t i = 0; i < n; i++) f.ring[i] = color;
 }
 
+// Breathing bottom of a shoulder bar in the player's colour: "press your button".
+void invite(Frame& f, uint32_t now, uint8_t side) {
+  const uint32_t c = scale(PLAYER[side], uint8_t(40 + triangle(now, 1200) * 215 / 255));
+  for (uint8_t i = 0; i < 6; i++) f.bar[side][i] = c;
+}
+
+void breatheIcon(Frame& f, uint32_t now, const uint8_t rows[8], uint32_t color) {
+  drawIcon(f, rows, scale(color, uint8_t(80 + triangle(now, 1200) * 175 / 255)));
+}
+
+const Glyph* glyph(char c) {
+  if (c >= 'A' && c <= 'Z') return &LETTERS[c - 'A'];
+  if (c == '!') return &G_EXCL;
+  if (c == '?') return &G_QUEST;
+  return &G_SPACE;
+}
+
 uint16_t wheelPos(uint32_t start, uint32_t travel, uint32_t t) {
   if (t >= SPIN_MS) t = SPIN_MS;
   const float x = 1.0f - float(t) / float(SPIN_MS);
@@ -172,6 +225,31 @@ const char* stateName(State s) {
 
 const char* wheelName(uint8_t outcome) {
   return outcome < WHEEL_SECTORS ? WHEEL[outcome].name : "?";
+}
+
+const char* eightBallAnswer(uint8_t outcome) {
+  return outcome < EIGHTBALL_N ? ANSWERS[outcome].text : "?";
+}
+
+uint16_t textWidth(const char* text) {
+  uint16_t w = 0;
+  for (const char* c = text; *c; c++) w += glyph(*c)->w + 1;
+  return w ? w - 1 : 0;
+}
+
+void drawText(Frame& f, const char* text, int16_t x, int8_t y, uint32_t color) {
+  for (const char* c = text; *c && x < FRONT_W; c++) {
+    const Glyph* g = glyph(*c);
+    for (uint8_t col = 0; col < g->w; col++) {
+      const int16_t px = x + col;
+      if (px < 0 || px >= FRONT_W) continue;
+      for (uint8_t row = 0; row < 5; row++) {
+        const int8_t py = y + row;
+        if (py >= 0 && py < FRONT_W && (g->rows[row] >> (g->w - 1 - col)) & 1) f.front[px + py * FRONT_W] = color;
+      }
+    }
+    x += g->w + 1;
+  }
 }
 
 void drawDigit(Frame& f, uint8_t digit, int8_t x, int8_t y, uint32_t color) {
@@ -218,10 +296,32 @@ uint32_t Engine::random(uint32_t n) {
   return n ? rng % n : 0;
 }
 
-uint8_t Engine::takePresetRequest() {
-  const uint8_t p = presetRequest;
-  presetRequest = 0;
-  return p;
+uint32_t Engine::resultMs() const {
+  if (game != Game::EightBall) return RESULT_SHOW_MS;
+  const uint32_t scroll = 2 * (textWidth(eightBallAnswer(outcome)) + FRONT_W) * SCROLL_MS;
+  return scroll > RESULT_SHOW_MS ? scroll : RESULT_SHOW_MS;
+}
+
+const char* Engine::hint() const {
+  switch (state) {
+    case State::Idle: return "";
+    case State::Menu: return "kort = bladeren, ARC1 lang = kiezen";
+    case State::Intro: return "daar gaan we";
+    case State::Result: return "zo weer opnieuw; ARC1 = meteen, ARC2 = menu";
+    case State::Play: break;
+  }
+  switch (game) {
+    case Game::Love: return phase ? "blijf vasthouden" : "houd je knop vast, samen mag ook";
+    case Game::Beer: return "houd vast om te tappen, laat los als het glas vol is";
+    case Game::HeartMatch:
+      return phase == 0 ? "druk om te beginnen" : phase == 1 ? "kijk naar het ritme" : "tik mee op het ritme";
+    case Game::Reaction: return phase == 0 ? "druk om te beginnen" : phase == 1 ? "wacht op groen" : "NU!";
+    case Game::Sprint: return phase == 0 ? "druk om te beginnen" : phase == 1 ? "klaar..." : "druk zo vaak je kunt!";
+    case Game::Defib: return "houd vast om te laden, laat los in het groen";
+    case Game::Wheel: return phase ? "het rad draait" : "druk om te draaien";
+    case Game::EightBall: return phase ? "de bal denkt na" : "stel je vraag en druk";
+    default: return "";
+  }
 }
 
 // WLED delivers web presses on its network task, so loop() can tick with a time read just before a
@@ -270,7 +370,6 @@ void Engine::startGame(uint32_t now) {
   taps[1].clear();
   switch (game) {
     case Game::HeartMatch: target = 60000UL / (70 + random(71)); break;
-    case Game::Reaction: target = REACTION_MIN_MS + random(REACTION_MAX_MS); break;
     case Game::Beer: target = BEER_MIN_MS + random(BEER_RANGE_MS); break;
     default: break;
   }
@@ -310,12 +409,15 @@ void Engine::tick(uint32_t now) {
     }
   }
   switch (state) {
-    // No timeouts: a game only ends with ARC2 long, another preset or WLED off.
+    // No timeouts: a game repeats until ARC2 long, another preset or WLED off.
     case State::Intro:
       if (now - since >= INTRO_MS) enter(State::Play, now);
       break;
     case State::Play:
       playTick(now);
+      break;
+    case State::Result:
+      if (now - since >= resultMs()) enter(State::Intro, now);
       break;
     default: break;
   }
@@ -357,7 +459,9 @@ void Engine::onDown(uint8_t btn, uint32_t now) {
       }
       break;
     case Game::HeartMatch:
-      if (phase == 1) {
+      if (phase == 0) {
+        setPhase(1, now);    // watch the beat first
+      } else if (phase == 2) {
         taps[btn].tap(now);
         count[btn]++;
         mark[btn] = now;
@@ -365,11 +469,19 @@ void Engine::onDown(uint8_t btn, uint32_t now) {
       }
       break;
     case Game::Reaction:
-      if (phase == 0) finish(-1, int8_t(1 - btn), now);   // false start
-      else finish(int16_t((now - phaseAt) / 10 > 99 ? 99 : (now - phaseAt) / 10), int8_t(btn), now);
+      if (phase == 0) {
+        target = REACTION_MIN_MS + random(REACTION_MAX_MS);
+        setPhase(1, now);
+      } else if (phase == 1) {
+        finish(-1, int8_t(1 - btn), now);   // false start
+      } else {
+        finish(int16_t((now - phaseAt) / 10 > 99 ? 99 : (now - phaseAt) / 10), int8_t(btn), now);
+      }
       break;
     case Game::Sprint:
-      if (phase == 1) {
+      if (phase == 0) {
+        setPhase(1, now);    // countdown
+      } else if (phase == 2) {
         count[btn]++;
         players |= bit;
       }
@@ -385,6 +497,12 @@ void Engine::onDown(uint8_t btn, uint32_t now) {
       if (phase == 0) {
         mark[0] = (now / 60) % RING_N;
         target = RING_N * 3 + random(RING_N);
+        setPhase(1, now);
+      }
+      break;
+    case Game::EightBall:
+      if (phase == 0) {
+        outcome = uint8_t(random(EIGHTBALL_N));
         setPhase(1, now);
       }
       break;
@@ -455,9 +573,13 @@ void Engine::playTick(uint32_t now) {
     }
 
     case Game::HeartMatch:
-      if (phase == 0) {
-        if (t >= 4 * target) setPhase(1, now);
-      } else if (t >= 8 * target + 1500) {
+      if (phase == 1) {
+        if (t >= 4 * target) setPhase(2, now);
+      } else if (phase == 2 && t >= 8 * target + 1500) {
+        if (!players) {
+          setPhase(0, now);   // nobody tapped along: wait for a new start
+          break;
+        }
         const uint16_t want = uint16_t((60000UL + target / 2) / target);
         for (uint8_t b = 0; b < 2; b++) {
           if (!taps[b].active()) continue;
@@ -472,14 +594,18 @@ void Engine::playTick(uint32_t now) {
       break;
 
     case Game::Reaction:
-      if (phase == 0 && t >= target) setPhase(1, now);
-      else if (phase == 1 && t >= 3000) finish(-2, -1, now);   // nobody pressed
+      if (phase == 1 && t >= target) setPhase(2, now);
+      else if (phase == 2 && t >= 3000) setPhase(0, now);   // nobody pressed: wait for a new start
       break;
 
     case Game::Sprint:
-      if (phase == 0 && t >= SPRINT_COUNTDOWN_MS) {
-        setPhase(1, now);
-      } else if (phase == 1 && t >= SPRINT_MS) {
+      if (phase == 1 && t >= SPRINT_COUNTDOWN_MS) {
+        setPhase(2, now);
+      } else if (phase == 2 && t >= SPRINT_MS) {
+        if (!players) {
+          setPhase(0, now);
+          break;
+        }
         points[0] = int16_t(count[0]);
         points[1] = int16_t(count[1]);
         int8_t win = -1;
@@ -492,9 +618,7 @@ void Engine::playTick(uint32_t now) {
       if (phase == 1 && t >= SHORT_FLASH_MS) {
         setPhase(0, now);
       } else if (phase == 2 && t >= SHOCK_MS) {
-        presetRequest = DEFIB_PRESET;
-        score = 1;
-        enter(State::Idle, now);
+        finish(1, -1, now);   // back to life
       }
       break;
 
@@ -503,6 +627,10 @@ void Engine::playTick(uint32_t now) {
         outcome = uint8_t(wheelPos(mark[0], target, t) / (RING_N / WHEEL_SECTORS));
         finish(outcome, -1, now);
       }
+      break;
+
+    case Game::EightBall:
+      if (phase == 1 && t >= SHAKE_MS) finish(outcome, -1, now);
       break;
 
     default: break;
@@ -535,8 +663,9 @@ void Engine::render(uint32_t now, Frame& f) const {
 void Engine::renderMenu(uint32_t now, Frame& f) const {
   const GameInfo& g = GAMES[uint8_t(game)];
   drawIcon(f, g.icon, scale(g.color, uint8_t(160 + triangle(now, 1600) * 95 / 255)));
-  for (uint8_t i = 0; i < uint8_t(Game::Count); i++)
-    f.top[i * 2] = i == uint8_t(game) ? g.color : rgb(25, 25, 25);
+  constexpr uint8_t n = uint8_t(Game::Count);
+  for (uint8_t i = 0; i < n; i++)
+    f.top[(i * (TOP_N - 1) * 2 + n - 1) / (2 * (n - 1))] = i == uint8_t(game) ? g.color : rgb(25, 25, 25);
 }
 
 void Engine::renderPlay(uint32_t now, Frame& f) const {
@@ -545,8 +674,10 @@ void Engine::renderPlay(uint32_t now, Frame& f) const {
     case Game::Love:
       if (phase == 0) {
         drawIcon(f, ICON_HEART_LINE, scale(C_PINK, uint8_t(80 + triangle(now, 1000) * 175 / 255)));
-        for (uint8_t b = 0; b < 2; b++)
+        for (uint8_t b = 0; b < 2; b++) {
           if (held(b)) fillBar(f, b, 60, PLAYER[b]);
+          else invite(f, now, b);
+        }
       } else {
         const uint8_t progress = uint8_t(t >= LOVE_MEASURE_MS ? 255 : t * 255 / LOVE_MEASURE_MS);
         drawIcon(f, ICON_HEART_LINE, C_PINK);
@@ -585,11 +716,16 @@ void Engine::renderPlay(uint32_t now, Frame& f) const {
         fillRim(f, b, level, C_BEER, C_FOAM);
         const uint16_t n = (uint16_t(level) * BAR_N + 127) / 255;
         if (n) f.bar[b][n - 1] = C_FOAM;
+        if (count[b] == 0) invite(f, now, b);
       }
       break;
 
     case Game::HeartMatch:
       if (phase == 0) {
+        breatheIcon(f, now, ICON_HEART, C_RED);
+        invite(f, now, 0);
+        invite(f, now, 1);
+      } else if (phase == 1) {
         const bool beat = t % target < target * 3 / 10;
         drawIcon(f, ICON_HEART, beat ? C_RED : rgb(30, 0, 0));
         const uint8_t beats = uint8_t(t / target);
@@ -611,6 +747,10 @@ void Engine::renderPlay(uint32_t now, Frame& f) const {
 
     case Game::Reaction:
       if (phase == 0) {
+        breatheIcon(f, now, ICON_BOLT, GAMES[uint8_t(Game::Reaction)].color);
+        invite(f, now, 0);
+        invite(f, now, 1);
+      } else if (phase == 1) {
         const uint32_t c = scale(C_RED, uint8_t(100 + triangle(now, 600) * 155 / 255));
         f.front[27] = f.front[28] = f.front[35] = f.front[36] = c;
       } else {
@@ -621,6 +761,10 @@ void Engine::renderPlay(uint32_t now, Frame& f) const {
 
     case Game::Sprint:
       if (phase == 0) {
+        breatheIcon(f, now, ICON_FAST, GAMES[uint8_t(Game::Sprint)].color);
+        invite(f, now, 0);
+        invite(f, now, 1);
+      } else if (phase == 1) {
         const uint8_t left = uint8_t(3 - t / 1000);
         drawDigit(f, left, 2, 1, C_WHITE);
       } else {
@@ -642,6 +786,10 @@ void Engine::renderPlay(uint32_t now, Frame& f) const {
           fillBar(f, b, level, rgb(255, 255, 120));
           for (uint8_t i = lo; i <= hi; i++) f.bar[b][i] = f.bar[b][i] ? C_GREEN : rgb(0, 50, 0);
         }
+        if (!count[0]) {
+          invite(f, now, 0);
+          invite(f, now, 1);
+        }
         for (uint8_t i = 0; i < DEFIB_TRIES - tries; i++) f.top[5 + i] = C_RED;
       } else if (phase == 1) {
         drawIcon(f, ICON_X, C_RED);
@@ -658,8 +806,29 @@ void Engine::renderPlay(uint32_t now, Frame& f) const {
         f.ring[(pos + RING_N - k) % RING_N] = scale(C_WHITE, uint8_t(255 - k * 60));
       drawIcon(f, ICON_WHEEL, phase == 0 ? scale(GAMES[uint8_t(Game::Wheel)].color, uint8_t(80 + triangle(now, 1000) * 175 / 255))
                                           : WHEEL[pos / (RING_N / WHEEL_SECTORS)].color);
+      if (phase == 0) {
+        invite(f, now, 0);
+        invite(f, now, 1);
+      }
       break;
     }
+
+    case Game::EightBall:
+      if (phase == 0) {
+        breatheIcon(f, now, ICON_8BALL, GAMES[uint8_t(Game::EightBall)].color);
+        invite(f, now, 0);
+        invite(f, now, 1);
+      } else {
+        // The ball is shaken: swirling sparkles, ring spinning faster and faster.
+        for (uint8_t i = 0; i < FRONT_N; i++) {
+          const uint32_t h = hash(now / 70 + i * 131);
+          if (h % 4 == 0) f.front[i] = scale(h & 0x100 ? rgb(60, 60, 255) : rgb(180, 0, 255), uint8_t(h >> 24));
+        }
+        const uint32_t spin = t * t / 2000;
+        for (uint8_t k = 0; k < 6; k++)
+          f.ring[(spin / 8 + k * (RING_N / 6)) % RING_N] = rgb(60, 60, 255);
+      }
+      break;
 
     default: break;
   }
@@ -718,7 +887,13 @@ void Engine::renderResult(uint32_t now, Frame& f) const {
       break;
 
     case Game::Defib:
-      for (uint8_t x = 0; x < 8; x++) f.front[x + 4 * FRONT_W] = C_RED;
+      if (score > 0) {
+        const bool beat = (now - since) % 800 < 250;
+        drawIcon(f, ICON_HEART, beat ? C_RED : rgb(80, 0, 0));
+        fillRing(f, 255, beat ? C_GREEN : rgb(0, 40, 0));
+      } else {
+        for (uint8_t x = 0; x < 8; x++) f.front[x + 4 * FRONT_W] = C_RED;
+      }
       break;
 
     case Game::Wheel: {
@@ -727,6 +902,15 @@ void Engine::renderResult(uint32_t now, Frame& f) const {
       const uint8_t per = RING_N / WHEEL_SECTORS;
       if (blink)
         for (uint8_t i = 0; i < per; i++) f.ring[outcome * per + i] = w.color;
+      break;
+    }
+
+    case Game::EightBall: {
+      const Answer& a = ANSWERS[outcome % EIGHTBALL_N];
+      const uint16_t span = textWidth(a.text) + FRONT_W;
+      const uint16_t col = uint16_t(((now - since) / SCROLL_MS) % span);
+      drawText(f, a.text, int16_t(FRONT_W - col), 1, ANSWER_COLOR[a.kind]);
+      fillRing(f, 255, scale(ANSWER_COLOR[a.kind], 50));
       break;
     }
 

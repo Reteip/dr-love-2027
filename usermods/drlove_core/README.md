@@ -218,26 +218,29 @@ Usermod **DrLove Games** (`drlove_games.cpp`, logica in `games/`) gebruikt de tw
 hoofdband = rad/lading, bak-bovenrand = status (bij bier tappen loopt de hele bak-rand vol). Het werkt ook met één speler.
 
 - **ARC1 lang** opent het menu. Daarin blader je met **ARC1 kort** (terug) en **ARC2 kort** (vooruit);
-  **ARC1 lang** kiest (korte flits, dan start het spel), **ARC2 lang** sluit het menu.
-- Na afloop: ARC1 kort = opnieuw, ARC2 kort = menu, ARC2 lang = stoppen.
-- Een spel stopt ook bij een preset (andere knop) of als WLED uitgaat; er is geen timeout.
+  **ARC1 lang** kiest (icoon knippert, dan start het spel), **ARC2 lang** sluit het menu.
+- Wacht het spel op jou, dan ademt de onderkant van de schouders in de spelerskleur: druk op je knop.
+- De uitslag blijft 5 s staan, daarna begint hetzelfde spel opnieuw. ARC1 kort = meteen opnieuw,
+  ARC2 kort = menu, ARC2 lang = stoppen.
+- Een spel stopt alleen met ARC2 lang, een preset (andere knop) of als WLED uitgaat.
 
 | Spel | Wat |
 |---|---|
 | Liefdesmeter | Houd vast (1 of 2 personen); 30–99 %, soms 100. Met z'n tweeën +10 |
 | Biertje tappen | Houd vast = tappen, loslaten = stoppen. Voorbij vol = overgestroomd (X). Dichtst bij 100 % wint; bak en schouders lopen mee vol (ARC1 links, ARC2 rechts). De ander mag tot 2,5 s later nog beginnen |
-| Hartslag-match | Kijk 4 slagen, tik daarna 8 slagen mee; score = hoe dicht je bij het BPM zat |
-| Reactie | Druk zodra het groen wordt; te vroeg = de ander wint |
-| Sprint | 5 s zo vaak mogelijk drukken, ARC1 tegen ARC2 |
-| Defibrilleer | Laat los als de lading in de groene zone zit; raak = flits + preset 2, 3× mis = flatline |
+| Hartslag-match | Druk om te beginnen, kijk 4 slagen, tik daarna 8 slagen mee; score = hoe dicht je bij het BPM zat |
+| Reactie | Druk om te beginnen, druk zodra het groen wordt; te vroeg = de ander wint |
+| Sprint | Druk om te beginnen, 3-2-1, dan 5 s zo vaak mogelijk drukken, ARC1 tegen ARC2 |
+| Defibrilleer | Laat los als de lading in de groene zone zit; raak = flits en kloppend hart, 3× mis = flatline |
 | Rad van liefde | Draait 4 s: kus, knuffel, shotje, dansje, selfie of hartje |
+| Magic 8-ball | Stel je vraag, druk: de bal schudt en het antwoord schuift over de Matrix (groen = ja, geel = misschien, rood = nee) |
 
 ```json
 {"DrLove":{"btn":1,"down":true}}   // ARC1 indrukken (virtueel, vervalt na 15 s); "down":false = loslaten
 {"DrLove":{"game":"stop"}}         // spel afbreken
 ```
 
-State: `{"DrLove":{"game":{"st":"play","id":0,"name":"Liefdesmeter","score":0,"win":0,"wheel":0,"pts":[0,0],"bpm":0}}}`.
+State: `{"DrLove":{"game":{"st":"play","id":0,"name":"Liefdesmeter","hint":"…","score":0,"win":0,"wheel":"Kus","answer":"JA","pts":[0,0],"bpm":0}}}`.
 
 ### Simulator
 

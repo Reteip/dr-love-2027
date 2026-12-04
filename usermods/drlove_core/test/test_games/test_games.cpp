@@ -51,7 +51,7 @@ void test_menu_open_browse_and_exit() {
   TEST_ASSERT_EQUAL(Game::Beer, e.getGame());
   tap(0);
   tap(0);
-  TEST_ASSERT_EQUAL(Game::Wheel, e.getGame());   // wraps around
+  TEST_ASSERT_EQUAL(Game::EightBall, e.getGame());   // wraps around
   hold(1, LONG_MS + 50);
   TEST_ASSERT_FALSE(e.active());
 }
@@ -171,6 +171,7 @@ void test_love_meter_release_restarts() {
 
 void test_reaction_false_start_loses() {
   openGame(Game::Reaction);
+  tap(0);   // start
   tap(0);
   TEST_ASSERT_EQUAL(State::Result, e.getState());
   TEST_ASSERT_EQUAL(-1, e.getScore());
@@ -179,7 +180,8 @@ void test_reaction_false_start_loses() {
 
 void test_reaction_first_press_wins() {
   openGame(Game::Reaction);
-  step(5100);   // longer than the maximum random delay
+  tap(0);
+  while (e.getPhase() == 1) step(10);   // waiting for green
   step(230);
   tap(1);
   TEST_ASSERT_EQUAL(State::Result, e.getState());
@@ -189,6 +191,9 @@ void test_reaction_first_press_wins() {
 
 void test_sprint_counts_and_picks_winner() {
   openGame(Game::Sprint);
+  step(10000);
+  TEST_ASSERT_EQUAL(0, e.getPhase());   // waits for a start press
+  tap(1);
   tap(0);   // during the countdown: ignored
   step(3000);
   for (int i = 0; i < 12; i++) tap(0);
@@ -203,26 +208,80 @@ void test_sprint_counts_and_picks_winner() {
 void test_result_buttons_replay_and_menu() {
   openGame(Game::Reaction);
   tap(0);
+  tap(0);
   step(1000);
   tap(0);
   TEST_ASSERT_EQUAL(State::Intro, e.getState());
   step(INTRO_MS + 20);
+  tap(1);
   tap(1);    // false start
   step(1000);
   tap(1);
   TEST_ASSERT_EQUAL(State::Menu, e.getState());
 }
 
-void test_defib_success_requests_preset() {
+void test_defib_success_stays_in_the_game() {
   openGame(Game::Defib);
   // the charge rises to 255 at half the 2400 ms period; release at ~200/255
   hold(0, 940);
   e.render(now, frame);
   TEST_ASSERT_TRUE(frame.flash);
   step(500);
-  TEST_ASSERT_FALSE(e.active());
-  TEST_ASSERT_EQUAL(DEFIB_PRESET, e.takePresetRequest());
-  TEST_ASSERT_EQUAL(0, e.takePresetRequest());
+  TEST_ASSERT_EQUAL(State::Result, e.getState());
+  TEST_ASSERT_EQUAL(1, e.getScore());
+  step(RESULT_SHOW_MS + INTRO_MS + 100);
+  TEST_ASSERT_EQUAL(State::Play, e.getState());   // next patient
+}
+
+void test_result_repeats_the_game() {
+  openGame(Game::Beer);
+  hold(0, 500);
+  step(3000);
+  TEST_ASSERT_EQUAL(State::Result, e.getState());
+  step(RESULT_SHOW_MS);
+  TEST_ASSERT_EQUAL(State::Intro, e.getState());
+  TEST_ASSERT_EQUAL(Game::Beer, e.getGame());
+  step(INTRO_MS + 20);
+  TEST_ASSERT_EQUAL(State::Play, e.getState());
+  TEST_ASSERT_EQUAL(0, e.getPoints(0));
+}
+
+void test_reaction_without_players_waits_again() {
+  openGame(Game::Reaction);
+  tap(1);
+  step(5000 + 3100);
+  TEST_ASSERT_EQUAL(State::Play, e.getState());
+  TEST_ASSERT_EQUAL(0, e.getPhase());
+}
+
+void test_eight_ball_answers_and_repeats() {
+  openGame(Game::EightBall);
+  TEST_ASSERT_EQUAL(0, e.getPhase());
+  tap(1);
+  TEST_ASSERT_EQUAL(1, e.getPhase());
+  step(2000);
+  TEST_ASSERT_EQUAL(State::Result, e.getState());
+  TEST_ASSERT_TRUE(e.getOutcome() < EIGHTBALL_N);
+  TEST_ASSERT_TRUE(eightBallAnswer(e.getOutcome())[0] != '?');
+  bool lit = false;
+  for (int i = 0; i < 40 && !lit; i++) {   // the answer scrolls in from the right
+    step(100);
+    e.render(now, frame);
+    for (uint8_t p = 0; p < FRONT_N; p++) lit |= frame.front[p] != 0;
+  }
+  TEST_ASSERT_TRUE(lit);
+  step(30000);
+  TEST_ASSERT_TRUE(e.getState() == State::Play || e.getState() == State::Intro);
+}
+
+void test_draw_text_clips_and_measures() {
+  TEST_ASSERT_EQUAL(3, textWidth("A"));
+  TEST_ASSERT_EQUAL(23, textWidth("JA NEE"));   // N is 4 wide, a space 2
+  Frame f = {};
+  drawText(f, "JA", -2, 1, C_WHITE);   // only the J's right column and the A are visible
+  TEST_ASSERT_EQUAL_HEX32(C_WHITE, f.front[0 + 1 * 8]);
+  TEST_ASSERT_EQUAL_HEX32(C_WHITE, f.front[3 + 1 * 8]);   // top of the A
+  TEST_ASSERT_EQUAL_HEX32(0, f.front[2 + 1 * 8]);
 }
 
 void test_defib_three_misses_end_game() {
@@ -232,13 +291,15 @@ void test_defib_three_misses_end_game() {
     step(1000);
   }
   TEST_ASSERT_EQUAL(State::Result, e.getState());
-  TEST_ASSERT_EQUAL(0, e.takePresetRequest());
+  TEST_ASSERT_EQUAL(0, e.getScore());
 }
 
 void test_heart_match_scores_on_tempo() {
   openGame(Game::HeartMatch);
   const uint32_t period = 60000UL / e.targetBpm();
   TEST_ASSERT_TRUE(e.targetBpm() >= 70 && e.targetBpm() <= 140);
+  e.press(1, true, now);   // start
+  e.press(1, false, now);
   step(4 * period + 20);
   for (int i = 0; i < 8; i++) {
     e.press(0, true, now);
@@ -287,7 +348,11 @@ int main() {
   RUN_TEST(test_reaction_first_press_wins);
   RUN_TEST(test_sprint_counts_and_picks_winner);
   RUN_TEST(test_result_buttons_replay_and_menu);
-  RUN_TEST(test_defib_success_requests_preset);
+  RUN_TEST(test_defib_success_stays_in_the_game);
+  RUN_TEST(test_result_repeats_the_game);
+  RUN_TEST(test_reaction_without_players_waits_again);
+  RUN_TEST(test_eight_ball_answers_and_repeats);
+  RUN_TEST(test_draw_text_clips_and_measures);
   RUN_TEST(test_defib_three_misses_end_game);
   RUN_TEST(test_heart_match_scores_on_tempo);
   RUN_TEST(test_wheel_lands_on_a_sector);

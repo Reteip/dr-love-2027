@@ -839,7 +839,10 @@ function updateAedState(st) {
     if (lad.flash) parts.push('<span style="color:#fc6">flitssync actief</span>');
   }
   if (tempo?.bpm) parts.push(`tempo ${tempo.bpm} BPM${tempo.tap ? ' <b style="color:#ff4f8b">getikt</b>' : ''}${tempo.pulse ? ' · beat-puls' : ''}`);
-  if (game && game.st && game.st !== 'idle') parts.push(`<span style="color:#6cf">spel: ${esc(game.name)} · ${game.st}${game.st === 'result' ? ` · ${game.score}` : ''}</span>`);
+  if (game && game.st && game.st !== 'idle') {
+    const res = game.st !== 'result' ? '' : ` · ${esc(game.answer ?? game.wheel ?? game.score)}`;
+    parts.push(`<span style="color:#6cf">spel: ${esc(game.name)}${res}</span>${game.hint ? `<br><b style="color:#fff">${esc(game.hint)}</b>` : ''}`);
+  }
   if (core) parts.push(`knop #${core.btn} ${core.act}${core.ok ? '' : ' – <span style="color:#f77">niet geconfigureerd op dit bord</span>'}`);
   setAedStatus(parts.join('<br>'));
 }

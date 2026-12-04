@@ -60,7 +60,7 @@ class DrLoveGames : public Usermod {
     volatile bool stopRequest = false;
     uint32_t seenLoads = 0;
     uint32_t lastFrame = 0;
-    uint16_t lastShown = 0;
+    uint32_t lastShown = 0;
 
     void setButton(uint8_t side, bool down, uint32_t now) {
       if (bri == 0) down = false;   // ignore the arcade buttons while WLED is off
@@ -133,13 +133,11 @@ class DrLoveGames : public Usermod {
       seenLoads = drlove::shared.presetLoads;
 
       engine.tick(now);
-      const uint8_t ps = engine.takePresetRequest();
-      if (ps) applyPreset(ps, CALL_MODE_BUTTON_PRESET);
 
       const bool active = engine.active();
       drlove::shared.gameActive = active;
       // Push menu/game/result changes to the UI and the simulator.
-      const uint16_t shown = uint16_t(engine.getState()) << 8 | uint8_t(engine.getGame());
+      const uint32_t shown = uint32_t(engine.getState()) << 16 | uint32_t(engine.getGame()) << 8 | engine.getPhase();
       if (shown != lastShown) {
         lastShown = shown;
         interfaceUpdateCallMode = CALL_MODE_WS_SEND;
@@ -201,10 +199,12 @@ class DrLoveGames : public Usermod {
       if (st == g::State::Idle) return;
       game[F("id")] = uint8_t(engine.getGame());
       game[F("name")] = g::gameName(engine.getGame());
+      game[F("hint")] = engine.hint();
       if (st == g::State::Result) {
         game[F("score")] = engine.getScore();
         game[F("win")] = engine.getWinner();
         if (engine.getGame() == g::Game::Wheel) game[F("wheel")] = g::wheelName(engine.getOutcome());
+        if (engine.getGame() == g::Game::EightBall) game[F("answer")] = g::eightBallAnswer(engine.getOutcome());
         JsonArray pts = game.createNestedArray(F("pts"));
         pts.add(engine.getPoints(0));
         pts.add(engine.getPoints(1));
