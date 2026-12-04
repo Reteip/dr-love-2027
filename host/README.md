@@ -20,6 +20,12 @@ bezoeker ──https──▶ Cloudflare ──tunnel──▶ Synology (Docker)
 - **Alleen AED-commando's** komen door: `DrLove.btn` 1–4 (kort/lang/dubbel), de ladder (STERNUM K1–K2, APEX K1–K3),
   de flitssync en `on`. Elk bericht wordt opnieuw opgebouwd uit gecontroleerde velden. Instellingen, presets
   opslaan, OTA-updates en de WLED-webpagina's zijn niet bereikbaar.
+- **Beheer (optioneel):** met `DRLOVE_ADMIN_PASSWORD` log je in als beheerder. Je ziet dan in het menu een paneel
+  *Beheer* en mag daarnaast ook `ps` (preset 1–250 kiezen), `bri` (1–255) en `seg` als object met alleen `fx`,
+  `pal`, `sx`, `ix` (0–255) en `col` (1–3 RGB-kleuren). Ook deze berichten worden opnieuw opgebouwd en tellen mee
+  voor de limieten. `/drlove/meta` geeft beheerders alleen de namen van effecten, paletten en presets. Presets
+  opslaan of wissen, instellingen, segmentindeling, wifi, reboot, OTA en bestanden blijven ook voor beheerders
+  dicht. Daarvoor gebruik je WLED zelf (zie [Volledige WLED-pagina op afstand](#volledige-wled-pagina-op-afstand)).
 - De server houdt **één verbinding** met WLED open en verdeelt de status en de LED-kleuren over alle bezoekers. WLED
   zelf kan maar een paar websocket-clients aan. De LED-feed loopt alleen als er iemand kijkt.
 - **Meer kijkers belasten de ESP niet**: die levert altijd één stroom (163 leds × 25 frames/s). Per kijker kost het
@@ -56,14 +62,36 @@ Manager met *Project → Actie → Bouwen* (of `docker compose pull && docker co
 > Iedereen met het wachtwoord kan het kostuum ook uitzetten (`on`). Het wachtwoord wijzigen in `.env` en het project
 > herstarten logt iedereen uit.
 
+## Volledige WLED-pagina op afstand
+
+WLED heeft **geen echte login**. De optionele settings-PIN (4 cijfers) beschermt de instellingen, `/edit` en OTA,
+maar de JSON-API blijft open: iedereen kan dan presets opslaan of wissen en alles aan- en uitzetten. Een
+ingevoerde PIN ontgrendelt het apparaat bovendien tijdelijk voor iedereen. Zet WLED dus **nooit** direct als publieke hostnaam in je tunnel. Wil je toch overal bij de volledige
+WLED-interface, dan zijn dit de veilige routes:
+
+- **Cloudflare Access voor een aparte hostnaam** (past bij je bestaande tunnel):
+  1. Maak in *Zero Trust → Access → Applications → Add → Self-hosted* een applicatie voor bijvoorbeeld
+     `wled.jouwsite.nl`, met een policy *Allow* → *Emails* → alleen jouw e-mailadres (login met eenmalige code).
+     Zet de sessieduur kort, bijvoorbeeld 24 uur.
+  2. Pas daarna: *Tunnels → je tunnel → Public hostname → Add*: `wled.jouwsite.nl` → `HTTP` → `<WLED-IP>:80`.
+  3. Test in een privévenster dat je eerst het Cloudflare-loginscherm krijgt.
+
+  Cloudflare houdt iedereen zonder jouw e-mailcode tegen voordat er iets bij het kostuum komt. Websockets werken
+  via de tunnel.
+- **Tailscale** op de NAS (subnet router voor je thuisnetwerk) en op je telefoon. Dan open je gewoon
+  `http://<WLED-IP>` alsof je thuis bent, zonder dat er iets publiek staat.
+
+Gebruik voor bezoekers altijd deze host. Het beheerderswachtwoord is bedoeld voor jezelf of de crew tijdens de
+optocht: genoeg om effecten en presets te kiezen, zonder dat iemand het kostuum kan verbouwen.
+
 ## Lokaal ontwikkelen
 
 Simulator en server draaien direct vanuit de repo. three.js komt in dat geval van de CDN.
 
 ```sh
 cd host
-DRLOVE_PASSWORD=testtest123 go run . -web ../sim -wled 192.168.1.120 -listen 127.0.0.1:8090
-# open http://127.0.0.1:8090  (wachtwoord testtest123)
+DRLOVE_PASSWORD=testtest123 DRLOVE_ADMIN_PASSWORD=beheer123456 go run . -web ../sim -wled 192.168.1.120 -listen 127.0.0.1:8090
+# open http://127.0.0.1:8090  (bezoeker testtest123, beheerder beheer123456)
 go test -race ./...
 ```
 
@@ -77,10 +105,11 @@ host.
 | Omgevingsvariabele | Standaard | |
 |---|---|---|
 | `DRLOVE_PASSWORD` | – | verplicht, minimaal 8 tekens |
+| `DRLOVE_ADMIN_PASSWORD` | leeg (geen beheer) | optioneel, minimaal 12 tekens en anders dan `DRLOVE_PASSWORD` |
 | `WLED_HOST` | `drlove.local` | gebruik in Docker een IP-adres |
 | `SCENE` | `Defribilator_Proto` | scene in `sim/scenes` |
 | `RATE_PER_SEC` / `RATE_BURST` | 6 / 12 | drukken per bezoeker |
 | `GLOBAL_RATE_PER_SEC` | 25 | alle bezoekers samen |
 | `MAX_HOLD_SEC` | 8 | maximale tijd dat een knop vastgehouden mag worden |
 | `MAX_VISITORS` | 100 | gelijktijdige verbindingen |
-| `SESSION_SECRET` | afgeleid van het wachtwoord | optioneel |
+| `SESSION_SECRET` | afgeleid van de wachtwoorden | optioneel; zonder vaste waarde logt een ander (beheerders)wachtwoord iedereen uit. Een nieuw beheerderswachtwoord beëindigt altijd de beheerderssessies |

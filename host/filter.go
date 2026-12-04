@@ -16,6 +16,7 @@ const (
 	cmdLadder          // {"DrLoveLadder":{"sim":{"ch":0|1,"btn":0..n}}}
 	cmdFlash           // {"DrLoveLadder":{"sim":{"flash":0|1}}}
 	cmdPower           // {"on":true|false}
+	cmdAdmin           // admins only: {"ps":n}, {"bri":n} or {"seg":{fx,pal,sx,ix,col}}
 )
 
 type command struct {
@@ -24,6 +25,7 @@ type command struct {
 	ch   int    // ladder channel
 	act  string // short | long | double
 	on   bool   // power / flash
+	raw  []byte // cmdAdmin: the rebuilt message
 }
 
 // Buttons per ladder channel: STERNUM has 2, APEX 3. WLED button 0 is the power switch (sent as "on").
@@ -31,7 +33,7 @@ var ladderButtons = [...]int{2, 3}
 
 const minWledButton, maxWledButton = 1, 4
 
-func parseCommand(raw []byte) command {
+func parseCommand(raw []byte, admin bool) command {
 	var m struct {
 		V      *bool `json:"v"`
 		LV     *bool `json:"lv"`
@@ -51,6 +53,11 @@ func parseCommand(raw []byte) command {
 	var top map[string]json.RawMessage
 	if len(raw) > 256 || json.Unmarshal(raw, &top) != nil || len(top) != 1 || json.Unmarshal(raw, &m) != nil {
 		return command{}
+	}
+	if admin {
+		if c := parseAdmin(top); c.kind != cmdInvalid {
+			return c
+		}
 	}
 	switch {
 	case m.V != nil && *m.V, m.LV != nil && *m.LV:
@@ -94,6 +101,8 @@ func (c command) wire() []byte {
 		return flashWire(c.on)
 	case cmdPower:
 		return []byte(fmt.Sprintf(`{"on":%t}`, c.on))
+	case cmdAdmin:
+		return c.raw
 	}
 	return nil
 }
@@ -108,4 +117,74 @@ func flashWire(on bool) []byte {
 		v = 1
 	}
 	return []byte(fmt.Sprintf(`{"DrLoveLadder":{"sim":{"flash":%d}}}`, v))
+}
+
+// Admin control is limited to what the WLED main page's sliders do. Saving presets, deleting them, settings,
+// segments layout, playlists, reboot and OTA stay out of reach: only these fields are copied over.
+const maxPreset = 250
+
+func parseAdmin(top map[string]json.RawMessage) command {
+	for key, val := range top {
+		switch key {
+		case "ps":
+			if n, ok := intIn(val, 1, maxPreset); ok {
+				return command{kind: cmdAdmin, raw: []byte(fmt.Sprintf(`{"ps":%d}`, n))}
+			}
+		case "bri":
+			if n, ok := intIn(val, 1, 255); ok {
+				return command{kind: cmdAdmin, raw: []byte(fmt.Sprintf(`{"bri":%d}`, n))}
+			}
+		case "seg":
+			if b := parseSeg(val); b != nil {
+				return command{kind: cmdAdmin, raw: b}
+			}
+		}
+	}
+	return command{}
+}
+
+func parseSeg(val json.RawMessage) []byte {
+	var seg map[string]json.RawMessage
+	if json.Unmarshal(val, &seg) != nil || len(seg) == 0 {
+		return nil
+	}
+	out := map[string]any{}
+	for key, v := range seg {
+		switch key {
+		case "fx", "pal", "sx", "ix":
+			n, ok := intIn(v, 0, 255)
+			if !ok {
+				return nil
+			}
+			out[key] = n
+		case "col":
+			var cols [][]int
+			if json.Unmarshal(v, &cols) != nil || len(cols) == 0 || len(cols) > 3 {
+				return nil
+			}
+			for _, c := range cols {
+				if len(c) != 3 {
+					return nil
+				}
+				for _, ch := range c {
+					if ch < 0 || ch > 255 {
+						return nil
+					}
+				}
+			}
+			out[key] = cols
+		default:
+			return nil
+		}
+	}
+	b, _ := json.Marshal(map[string]any{"seg": out})
+	return b
+}
+
+func intIn(v json.RawMessage, lo, hi int) (int, bool) {
+	var n int
+	if json.Unmarshal(v, &n) != nil || n < lo || n > hi {
+		return 0, false
+	}
+	return n, true
 }

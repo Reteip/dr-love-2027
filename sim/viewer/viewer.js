@@ -255,6 +255,7 @@ function openSocket(host) {
     else onLive(new Uint8Array(data));
   };
   socket.onclose = () => {
+    if (socket === ws) setAdmin(false);
     if (socket !== ws || !wantConnected) return;
     closeLiveSocket();
     setStatus(`verbinding met ${host} verbroken, opnieuw proberen…`, 'err');
@@ -295,7 +296,8 @@ function onText(txt) {
   let j;
   try { j = JSON.parse(txt); } catch { return; }
   if (j.hostNotice) setAedStatus(j.hostNotice, 'err');
-  if (j.state) updateAedState(j.state);
+  if (typeof j.hostAdmin === 'boolean') setAdmin(j.hostAdmin);
+  if (j.state) { updateAedState(j.state); updateAdmin(j.state); }
   if (j.info?.leds) {
     const first = !wledInfo;
     wledInfo = j.info;
@@ -793,7 +795,77 @@ function updateAedState(st) {
   setAedStatus(parts.join('<br>'));
 }
 
-function inTextField(e) { return e.target instanceof HTMLInputElement && e.target.type === 'text'; }
+// ------------------------------------------------------------------ admin panel: only when the Dr Love host says this login is an admin.
+// The host enforces the same limits (presets, brightness, effect, palette, speed, intensity, colours).
+let adminOn = false, adminMeta = null;
+const ADM = id => $(`adm-${id}`);
+const hex = c => '#' + (c || [0, 0, 0]).map(v => v.toString(16).padStart(2, '0')).join('');
+const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+
+function fillSelect(sel, items, keepFirst) {
+  sel.length = keepFirst ? 1 : 0;
+  for (const { id, n } of items) sel.add(new Option(n, id));
+}
+
+async function setAdmin(on) {
+  adminOn = on;
+  $('sec-admin').hidden = !on;
+  if (!on || adminMeta) return;
+  try {
+    const r = await fetch('/drlove/meta', { cache: 'no-store' });
+    if (!r.ok) throw new Error(r.status);
+    adminMeta = await r.json();
+  } catch {
+    adminMeta = { effects: [], palettes: [], presets: [] };
+  }
+  const named = list => (list || []).map((n, id) => ({ id, n })).filter(x => x.n && x.n !== 'RSVD' && x.n !== '-')
+    .map(x => ({ id: x.id, n: x.n.split('@')[0] })).sort((a, b) => (a.id === 0 ? -1 : b.id === 0 ? 1 : a.n.localeCompare(b.n)));
+  fillSelect(ADM('fx'), named(adminMeta.effects));
+  fillSelect(ADM('pal'), named(adminMeta.palettes));
+  fillSelect(ADM('ps'), adminMeta.presets.map(p => ({ id: p.id, n: `${p.id} · ${p.n}` })), true);
+  if (lastAdminState) updateAdmin(lastAdminState);
+}
+
+let lastAdminState = null;
+function updateAdmin(st) {
+  lastAdminState = st;
+  if (!adminOn) return;
+  const seg = st.seg?.[0], busy = el => document.activeElement === el;
+  const set = (el, v) => { if (v !== undefined && !busy(el)) el.value = v; };
+  set(ADM('ps'), st.ps > 0 ? String(st.ps) : '');
+  set(ADM('bri'), st.bri);
+  if (seg) {
+    set(ADM('fx'), seg.fx); set(ADM('pal'), seg.pal); set(ADM('sx'), seg.sx); set(ADM('ix'), seg.ix);
+    (seg.col || []).slice(0, 3).forEach((c, i) => set(ADM(`c${i}`), hex(c.slice(0, 3))));
+  }
+}
+
+function adminSend(msg) { if (adminOn && wsOpen()) ws.send(JSON.stringify(msg)); }
+// Sliders and colour pickers send while dragging, at most every 250 ms, plus the final value.
+function throttled(fn) {
+  let last = 0, timer = null;
+  return (final) => {
+    clearTimeout(timer);
+    const wait = final ? 0 : 250 - (performance.now() - last);
+    if (wait <= 0) { last = performance.now(); fn(); } else timer = setTimeout(() => { last = performance.now(); fn(); }, wait);
+  };
+}
+ADM('ps').addEventListener('change', () => ADM('ps').value && adminSend({ ps: +ADM('ps').value }));
+for (const k of ['fx', 'pal']) ADM(k).addEventListener('change', () => adminSend({ seg: { [k]: +ADM(k).value } }));
+for (const k of ['bri', 'sx', 'ix']) {
+  const send = throttled(() => adminSend(k === 'bri' ? { bri: +ADM(k).value } : { seg: { [k]: +ADM(k).value } }));
+  ADM(k).addEventListener('input', () => send(false));
+  ADM(k).addEventListener('change', () => send(true));
+}
+const sendCols = throttled(() => adminSend({ seg: { col: [0, 1, 2].map(i => rgb(ADM(`c${i}`).value)) } }));
+for (const i of [0, 1, 2]) {
+  ADM(`c${i}`).addEventListener('input', () => sendCols(false));
+  ADM(`c${i}`).addEventListener('change', () => sendCols(true));
+}
+
+function inTextField(e) {
+  return (e.target instanceof HTMLInputElement && e.target.type === 'text') || !!e.target.closest?.('#sec-admin');
+}
 
 addEventListener('keydown', (e) => {
   if (e.repeat || inTextField(e) || e.metaKey || e.ctrlKey || e.altKey) return;
