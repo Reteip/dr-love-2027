@@ -25,13 +25,16 @@ func TestParseCommandAllowlist(t *testing.T) {
 		`{"DrLoveLadder":{"sim":{"ch":0,"btn":0}}}`: `{"DrLoveLadder":{"sim":{"ch":0,"btn":0}}}`,
 		`{"DrLoveLadder":{"sim":{"flash":1}}}`:      `{"DrLoveLadder":{"sim":{"flash":1}}}`,
 		`{"on":false}`:                              `{"on":false}`,
+		`{"ps":3}`:                                  `{"ps":3}`,
+		`{"bri":128}`:                               `{"bri":128}`,
+		`{"seg":{"fx":9,"pal":2,"sx":10,"ix":200,"col":[[255,0,0],[0,0,0]]}}`: `{"seg":{"col":[[255,0,0],[0,0,0]],"fx":9,"ix":200,"pal":2,"sx":10}}`,
 	}
 	for in, want := range ok {
-		if got := string(parseCommand([]byte(in), false).wire()); got != want {
+		if got := string(parseCommand([]byte(in)).wire()); got != want {
 			t.Errorf("%s -> %q, want %q", in, got, want)
 		}
 	}
-	if parseCommand([]byte(`{"v":true}`), false).kind != cmdInfo {
+	if parseCommand([]byte(`{"v":true}`)).kind != cmdInfo {
 		t.Error("v:true should be an info request")
 	}
 	bad := []string{
@@ -42,12 +45,15 @@ func TestParseCommandAllowlist(t *testing.T) {
 		`{"DrLoveLadder":{"sim":{"ch":2,"btn":1}}}`,
 		`{"DrLoveLadder":{"sim":{"ch":1,"mv":200}}}`, // raw voltages not allowed
 		`{"on":true,"ps":3}`,                         // anything extra
-		`{"ps":3}`, `{"rb":true}`, `{"psave":5}`, `{"seg":[{"fx":1}]}`, `{"v":false}`, `{}`, `[]`, `nonsense`,
+		`{"rb":true}`, `{"psave":5}`, `{"pdel":5}`, `{"v":false}`, `{}`, `[]`, `nonsense`,
+		`{"ps":0}`, `{"ps":251}`, `{"ps":"3"}`, `{"bri":0}`, `{"bri":300}`, `{"nl":{"on":true}}`, `{"udpn":{"send":true}}`,
+		`{"seg":[{"fx":1}]}`, `{"seg":{"id":0,"fx":1}}`, `{"seg":{"fx":256}}`, `{"seg":{"col":[[1,2]]}}`, `{"seg":{}}`,
+		`{"seg":{"col":[[1,2,3],[1,2,3],[1,2,3],[1,2,3]]}}`, `{"seg":{"col":[[1,2,999]]}}`, `{"seg":{"fx":1,"start":0}}`,
 		`{"on":true,"on":false,"bri":255}`,
 		`{"on":true,"v":true}`,
 	}
 	for _, in := range bad {
-		if c := parseCommand([]byte(in), false); c.kind != cmdInvalid {
+		if c := parseCommand([]byte(in)); c.kind != cmdInvalid {
 			t.Errorf("%s should be rejected, got %+v", in, c)
 		}
 	}
@@ -95,86 +101,22 @@ func TestTokenBucket(t *testing.T) {
 	}
 }
 
-func TestAdminAllowlist(t *testing.T) {
-	for in, want := range map[string]string{
-		`{"ps":3}`:    `{"ps":3}`,
-		`{"bri":128}`: `{"bri":128}`,
-		`{"seg":{"fx":9,"pal":2,"sx":10,"ix":200,"col":[[255,0,0],[0,0,0]]}}`: `{"seg":{"col":[[255,0,0],[0,0,0]],"fx":9,"ix":200,"pal":2,"sx":10}}`,
-		`{"DrLove":{"btn":1,"act":"short"}}`:                                  `{"DrLove":{"btn":1,"act":"short"}}`,
-	} {
-		if got := string(parseCommand([]byte(in), true).wire()); got != want {
-			t.Errorf("admin %s -> %s, want %s", in, got, want)
-		}
-	}
-	for _, in := range []string{
-		`{"ps":0}`, `{"ps":251}`, `{"ps":"3"}`, `{"bri":0}`, `{"bri":300}`, `{"psave":5}`, `{"pdel":5}`, `{"rb":true}`,
-		`{"seg":[{"fx":1}]}`, `{"seg":{"id":0,"fx":1}}`, `{"seg":{"fx":256}}`, `{"seg":{"col":[[1,2]]}}`,
-		`{"seg":{"col":[[1,2,3],[1,2,3],[1,2,3],[1,2,3]]}}`, `{"seg":{"col":[[1,2,999]]}}`, `{"seg":{}}`,
-		`{"seg":{"fx":1,"start":0}}`, `{"ps":3,"bri":9}`, `{"nl":{"on":true}}`, `{"udpn":{"send":true}}`,
-	} {
-		if c := parseCommand([]byte(in), true); c.kind != cmdInvalid {
-			t.Errorf("admin accepted %s as %s", in, c.wire())
-		}
-	}
-	for _, in := range []string{`{"ps":3}`, `{"bri":128}`, `{"seg":{"fx":9}}`} {
-		if c := parseCommand([]byte(in), false); c.kind != cmdInvalid {
-			t.Errorf("visitor accepted %s", in)
-		}
-	}
-}
-
-func TestAdminSession(t *testing.T) {
-	now := time.Now()
-	req := func(v string) *http.Request {
-		r := httptest.NewRequest("GET", "/", nil)
-		r.AddCookie(&http.Cookie{Name: cookieName, Value: v})
-		return r
-	}
-	a := newAuth("geheim123", "beheer123456", "")
-	if a.check("beheer123456") != roleAdmin || a.check("geheim123") != roleVisitor || a.check("x") != roleNone {
-		t.Fatal("password roles")
-	}
-	adm, vis := a.sign(roleAdmin, now.Add(time.Hour).Unix()), a.sign(roleVisitor, now.Add(time.Hour).Unix())
-	if a.role(req(adm), now) != roleAdmin || a.role(req(vis), now) != roleVisitor {
-		t.Fatal("roles from cookies")
-	}
-	if a.role(req("admin."+vis), now) != roleNone || a.role(req(strings.TrimPrefix(adm, "admin.")), now) != roleNone {
-		t.Fatal("role swapped without the key")
-	}
-	// admin cookies die when the admin login is switched off; plain auth knows no admin password
-	b := &auth{password: a.password, secret: a.secret, failures: map[string]*failure{}}
-	if b.role(req(adm), now) != roleNone || b.check("") != roleNone {
-		t.Fatal("admin without admin password")
-	}
-	// with a fixed SESSION_SECRET, a new admin password still ends admin sessions but keeps visitors logged in
-	c := newAuth("geheim123", "nieuwbeheer99", "vast")
-	old := newAuth("geheim123", "beheer123456", "vast")
-	if c.role(req(old.sign(roleAdmin, now.Add(time.Hour).Unix())), now) != roleNone ||
-		c.role(req(old.sign(roleVisitor, now.Add(time.Hour).Unix())), now) != roleVisitor {
-		t.Fatal("admin password rotation with SESSION_SECRET")
-	}
-	// setting an admin password changes the derived secret (unset: visitor sessions survive the upgrade)
-	if newAuth("geheim123", "", "").secret == nil || string(newAuth("geheim123", "", "").secret) == string(a.secret) {
-		t.Fatal("admin password should be part of the derived secret")
-	}
-}
-
 func TestSessionAndNext(t *testing.T) {
-	a := newAuth("geheim123", "", "")
+	a := newAuth("geheim123", "")
 	now := time.Now()
 	req := func(v string) *http.Request {
 		r := httptest.NewRequest("GET", "/", nil)
 		r.AddCookie(&http.Cookie{Name: cookieName, Value: v})
 		return r
 	}
-	good := a.sign(roleVisitor, now.Add(time.Hour).Unix())
-	if a.role(req(good), now) != roleVisitor {
+	good := a.sign(now.Add(time.Hour).Unix())
+	if !a.valid(req(good), now) {
 		t.Fatal("valid session refused")
 	}
-	if a.role(req(a.sign(roleVisitor, now.Add(-time.Second).Unix())), now) != roleNone {
+	if a.valid(req(a.sign(now.Add(-time.Second).Unix())), now) {
 		t.Fatal("expired session accepted")
 	}
-	if a.role(req(good+"0"), now) != roleNone || newAuth("anders123", "", "").role(req(good), now) != roleNone {
+	if a.valid(req(good+"0"), now) || newAuth("anders123", "").valid(req(good), now) {
 		t.Fatal("forged session accepted")
 	}
 	for in, want := range map[string]string{"/viewer/?a=1": "/viewer/?a=1", "//evil.com": "/", "https://evil.com": "/", `/\evil`: "/", "": "/"} {
@@ -255,7 +197,7 @@ func TestEndToEnd(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go h.run(ctx)
-	srv := httptest.NewServer(routes(newAuth("geheim123", "beheer123456", ""), h, web, "S"))
+	srv := httptest.NewServer(routes(newAuth("geheim123", ""), h, web, "S"))
 	defer srv.Close()
 	waitFor(t, "hub connects to WLED", h.online)
 
@@ -286,44 +228,12 @@ func TestEndToEnd(t *testing.T) {
 	}
 	_, hello, _ := conn.Read(ctx)
 	_, first, err := conn.Read(ctx)
-	if string(hello) != `{"hostAdmin":false}` || err != nil || !strings.Contains(string(first), `"leds":{"count":5}`) {
+	if string(hello) != `{"hostPanel":true}` || err != nil || !strings.Contains(string(first), `"leds":{"count":5}`) {
 		t.Fatalf("first messages: %s %s %v", hello, first, err)
 	}
-	if resp, _ := browser.Get(srv.URL + "/drlove/meta"); resp.StatusCode != http.StatusForbidden {
-		t.Fatalf("visitor meta: %d", resp.StatusCode)
-	}
-
-	send := func(s string) { conn.Write(ctx, websocket.MessageText, []byte(s)) }
-	send(`{"seg":[{"fx":1}]}`)                        // blocked
-	send(`{"ps":3}`)                                  // blocked: visitors may not pick presets
-	send(`{"DrLove":{"btn":2,"act":"long"}}`)         // 1
-	send(`{"DrLoveLadder":{"sim":{"ch":0,"btn":1}}}`) // 2
-	send(`{"DrLove":{"btn":3,"act":"short"}}`)        // 3 (burst used up)
-	send(`{"DrLove":{"btn":4,"act":"short"}}`)        // rate limited
-	waitFor(t, "commands reach WLED", func() bool { return len(fw.received()) >= 3 })
-	_, notice, _ := conn.Read(ctx)
-	if !strings.Contains(string(notice), "hostNotice") {
-		t.Fatalf("expected rate-limit notice, got %s", notice)
-	}
-	conn.Close(websocket.StatusNormalClosure, "")
-	waitFor(t, "disconnect releases the held ladder button", func() bool { return len(fw.received()) == 4 })
-	want := []string{`{"DrLove":{"btn":2,"act":"long"}}`, `{"DrLoveLadder":{"sim":{"ch":0,"btn":1}}}`,
-		`{"DrLove":{"btn":3,"act":"short"}}`, `{"DrLoveLadder":{"sim":{"ch":0,"btn":0}}}`}
-	for i, w := range want {
-		if fw.received()[i] != w {
-			t.Fatalf("WLED got %q, want %q", fw.received(), want)
-		}
-	}
-
-	// the admin password unlocks presets, brightness and effects, plus the names list
-	ajar, _ := cookiejar.New(nil)
-	admin := &http.Client{Jar: ajar}
-	if resp, err := admin.PostForm(srv.URL+"/login", url.Values{"password": {"beheer123456"}}); err != nil || resp.StatusCode != http.StatusOK {
-		t.Fatalf("admin login: %v %v", err, resp)
-	}
-	resp, err = admin.Get(srv.URL + "/drlove/meta")
+	resp, err = browser.Get(srv.URL + "/drlove/meta")
 	if err != nil || resp.StatusCode != http.StatusOK {
-		t.Fatalf("admin meta: %v %v", err, resp)
+		t.Fatalf("meta: %v %v", err, resp)
 	}
 	var m meta
 	json.NewDecoder(resp.Body).Decode(&m)
@@ -331,20 +241,27 @@ func TestEndToEnd(t *testing.T) {
 	if len(m.Effects) != 2 || len(m.Palettes) != 2 || len(m.Presets) != 3 || m.Presets[0] != (presetName{2, "Hart kort"}) || m.Presets[2].Name != "Preset 7" {
 		t.Fatalf("meta: %+v", m)
 	}
-	aconn, _, err := websocket.Dial(ctx, "ws"+srv.URL[4:]+"/ws", &websocket.DialOptions{HTTPClient: admin,
-		HTTPHeader: http.Header{"Origin": {srv.URL}}})
-	if err != nil {
-		t.Fatal(err)
+
+	send := func(s string) { conn.Write(ctx, websocket.MessageText, []byte(s)) }
+	send(`{"seg":[{"fx":1}]}`)                        // blocked
+	send(`{"psave":9}`)                               // blocked
+	send(`{"ps":3}`)                                  // 1: everyone may pick presets
+	send(`{"DrLove":{"btn":2,"act":"long"}}`)         // 2
+	send(`{"DrLoveLadder":{"sim":{"ch":0,"btn":1}}}`) // 3 (burst used up)
+	send(`{"DrLove":{"btn":3,"act":"short"}}`)        // rate limited
+	waitFor(t, "commands reach WLED", func() bool { return len(fw.received()) >= 3 })
+	_, notice, _ := conn.Read(ctx)
+	if !strings.Contains(string(notice), "hostNotice") {
+		t.Fatalf("expected rate-limit notice, got %s", notice)
 	}
-	defer aconn.Close(websocket.StatusNormalClosure, "")
-	if _, hello, _ := aconn.Read(ctx); string(hello) != `{"hostAdmin":true}` {
-		t.Fatalf("admin hello: %s", hello)
-	}
-	aconn.Write(ctx, websocket.MessageText, []byte(`{"psave":9}`))
-	aconn.Write(ctx, websocket.MessageText, []byte(`{"ps":3}`))
-	waitFor(t, "admin preset reaches WLED", func() bool { return len(fw.received()) == 5 })
-	if got := fw.received()[4]; got != `{"ps":3}` {
-		t.Fatalf("admin command: %s", got)
+	conn.Close(websocket.StatusNormalClosure, "")
+	waitFor(t, "disconnect releases the held ladder button", func() bool { return len(fw.received()) == 4 })
+	want := []string{`{"ps":3}`, `{"DrLove":{"btn":2,"act":"long"}}`, `{"DrLoveLadder":{"sim":{"ch":0,"btn":1}}}`,
+		`{"DrLoveLadder":{"sim":{"ch":0,"btn":0}}}`}
+	for i, w := range want {
+		if fw.received()[i] != w {
+			t.Fatalf("WLED got %q, want %q", fw.received(), want)
+		}
 	}
 }
 

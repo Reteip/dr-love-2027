@@ -296,7 +296,7 @@ function onText(txt) {
   let j;
   try { j = JSON.parse(txt); } catch { return; }
   if (j.hostNotice) setAedStatus(j.hostNotice, 'err');
-  if (typeof j.hostAdmin === 'boolean') setAdmin(j.hostAdmin);
+  if (j.hostPanel) setAdmin(true);
   if (j.state) { updateAedState(j.state); updateAdmin(j.state); }
   if (j.info?.leds) {
     const first = !wledInfo;
@@ -795,8 +795,8 @@ function updateAedState(st) {
   setAedStatus(parts.join('<br>'));
 }
 
-// ------------------------------------------------------------------ admin panel: only when the Dr Love host says this login is an admin.
-// The host enforces the same limits (presets, brightness, effect, palette, speed, intensity, colours).
+// ------------------------------------------------------------------ Beheer panel: only via the Dr Love host, which enforces the same limits
+// (presets, brightness, effect, palette, speed, intensity, colours) and serves the names from /drlove/meta.
 let adminOn = false, adminMeta = null;
 const ADM = id => $(`adm-${id}`);
 const hex = c => '#' + (c || [0, 0, 0]).map(v => v.toString(16).padStart(2, '0')).join('');

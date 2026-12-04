@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -28,26 +27,8 @@ const (
 	failureReset = 15 * time.Minute
 )
 
-type role int
-
-const (
-	roleNone role = iota
-	roleVisitor
-	roleAdmin // may also pick presets, brightness, effect, palette and colour
-)
-
-type roleKey struct{}
-
-// roleOf returns the role that require() stored in the request context.
-func roleOf(r *http.Request) role {
-	ro, _ := r.Context().Value(roleKey{}).(role)
-	return ro
-}
-
 type auth struct {
 	password []byte
-	admin    []byte // empty: no admin login
-	adminTag string // part of signed admin cookies, so changing the admin password ends admin sessions
 	secret   []byte
 
 	mu       sync.Mutex
@@ -59,51 +40,32 @@ type failure struct {
 	first time.Time
 }
 
-// Without an explicit secret the session key follows the passwords: changing one logs everybody out.
-func newAuth(password, admin, secret string) *auth {
+// Without an explicit secret the session key follows the password: changing it logs everybody out.
+func newAuth(password, secret string) *auth {
 	if secret == "" {
-		seed := "drlove-session|" + password
-		if admin != "" {
-			seed += "|admin|" + admin
-		}
-		sum := sha256.Sum256([]byte(seed))
+		sum := sha256.Sum256([]byte("drlove-session|" + password))
 		secret = hex.EncodeToString(sum[:])
 	}
-	tag := sha256.Sum256([]byte("drlove-admin|" + admin))
-	return &auth{password: []byte(password), admin: []byte(admin), adminTag: hex.EncodeToString(tag[:8]),
-		secret: []byte(secret), failures: map[string]*failure{}}
+	return &auth{password: []byte(password), secret: []byte(secret), failures: map[string]*failure{}}
 }
 
-// Visitor cookies are "exp.sig", admin cookies "admin.exp.sig"; the role is part of the signed text.
-func (a *auth) sign(ro role, exp int64) string {
-	e := strconv.FormatInt(exp, 10)
-	text, prefix := "drlove|"+e, ""
-	if ro == roleAdmin {
-		text, prefix = "drlove|admin|"+a.adminTag+"|"+e, "admin."
-	}
+func (a *auth) sign(exp int64) string {
 	m := hmac.New(sha256.New, a.secret)
-	m.Write([]byte(text))
-	return prefix + e + "." + hex.EncodeToString(m.Sum(nil))
+	m.Write([]byte("drlove|" + strconv.FormatInt(exp, 10)))
+	return strconv.FormatInt(exp, 10) + "." + hex.EncodeToString(m.Sum(nil))
 }
 
-func (a *auth) role(r *http.Request, now time.Time) role {
+func (a *auth) valid(r *http.Request, now time.Time) bool {
 	c, err := r.Cookie(cookieName)
 	if err != nil {
-		return roleNone
+		return false
 	}
-	ro, v := roleVisitor, c.Value
-	if rest, ok := strings.CutPrefix(v, "admin."); ok {
-		if len(a.admin) == 0 {
-			return roleNone
-		}
-		ro, v = roleAdmin, rest
-	}
-	expStr, _, ok := strings.Cut(v, ".")
+	expStr, _, ok := strings.Cut(c.Value, ".")
 	exp, err := strconv.ParseInt(expStr, 10, 64)
-	if !ok || err != nil || now.Unix() > exp || !hmac.Equal([]byte(c.Value), []byte(a.sign(ro, exp))) {
-		return roleNone
+	if !ok || err != nil || now.Unix() > exp {
+		return false
 	}
-	return ro
+	return hmac.Equal([]byte(c.Value), []byte(a.sign(exp)))
 }
 
 // clientIP: behind Cloudflare the visitor's address is in CF-Connecting-IP.
@@ -162,15 +124,14 @@ func (a *auth) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodPost {
 		now := time.Now()
 		ip := clientIP(r)
-		ro := a.check(r.FormValue("password"))
 		switch {
 		case a.blocked(ip, now):
 			w.WriteHeader(http.StatusTooManyRequests)
 			data.Error = "Te vaak een verkeerd wachtwoord. Probeer het later opnieuw."
-		case ro != roleNone:
+		case subtle.ConstantTimeCompare([]byte(r.FormValue("password")), a.password) == 1:
 			exp := now.Add(sessionTTL)
 			http.SetCookie(w, &http.Cookie{
-				Name: cookieName, Value: a.sign(ro, exp.Unix()), Path: "/", Expires: exp,
+				Name: cookieName, Value: a.sign(exp.Unix()), Path: "/", Expires: exp,
 				HttpOnly: true, Secure: secureRequest(r), SameSite: http.SameSiteLaxMode,
 			})
 			http.Redirect(w, r, next, http.StatusSeeOther)
@@ -186,29 +147,16 @@ func (a *auth) handleLogin(w http.ResponseWriter, r *http.Request) {
 	loginPage.Execute(w, data)
 }
 
-func (a *auth) check(pw string) role {
-	isAdmin := len(a.admin) > 0 && subtle.ConstantTimeCompare([]byte(pw), a.admin) == 1
-	isVisitor := subtle.ConstantTimeCompare([]byte(pw), a.password) == 1
-	switch {
-	case isAdmin:
-		return roleAdmin
-	case isVisitor:
-		return roleVisitor
-	}
-	return roleNone
-}
-
 func (a *auth) handleLogout(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "", Path: "/", MaxAge: -1, HttpOnly: true})
 	http.Redirect(w, r, "/login", http.StatusSeeOther)
 }
 
-// require lets logged-in visitors through (with their role in the context); pages redirect to /login,
-// everything else gets 401.
+// require lets logged-in visitors through; pages redirect to /login, everything else gets 401.
 func (a *auth) require(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if ro := a.role(r, time.Now()); ro != roleNone {
-			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), roleKey{}, ro)))
+		if a.valid(r, time.Now()) {
+			next.ServeHTTP(w, r)
 			return
 		}
 		if r.Method == http.MethodGet && r.Header.Get("Upgrade") == "" {
@@ -217,14 +165,4 @@ func (a *auth) require(next http.Handler) http.Handler {
 		}
 		http.Error(w, "niet ingelogd", http.StatusUnauthorized)
 	})
-}
-
-func (a *auth) requireAdmin(next http.Handler) http.Handler {
-	return a.require(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if roleOf(r) != roleAdmin {
-			http.Error(w, "alleen voor beheerders", http.StatusForbidden)
-			return
-		}
-		next.ServeHTTP(w, r)
-	}))
 }

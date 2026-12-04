@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// meta: names of effects, palettes and presets for the admin panel. Only names leave the host,
+// meta: names of effects, palettes and presets for the Beheer panel. Only names leave the host,
 // never preset contents. Fetched from WLED over plain HTTP GET and cached briefly.
 type meta struct {
 	Effects  []string     `json:"effects"`

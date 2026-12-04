@@ -23,7 +23,6 @@ type hubConfig struct {
 
 type client struct {
 	id      uint64
-	admin   bool
 	send    chan outMsg
 	bucket  *tokenBucket
 	noticed time.Time
@@ -343,12 +342,10 @@ func (h *hub) serveWS(w http.ResponseWriter, r *http.Request) {
 		h.removeClient(h.clients, c)
 		h.toEsp(h.holds.drop(c.id)...)
 	}()
-	c.admin = roleOf(r) == roleAdmin
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 	go writer(ctx, cancel, conn, c)
-	hello, _ := json.Marshal(map[string]bool{"hostAdmin": c.admin})
-	c.send <- outMsg{websocket.MessageText, hello}
+	c.send <- outMsg{websocket.MessageText, []byte(`{"hostPanel":true}`)}
 	if snap := h.snapshot(); snap != nil {
 		c.send <- outMsg{websocket.MessageText, snap}
 	} else {
@@ -367,7 +364,7 @@ func (h *hub) serveWS(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *hub) onClientText(c *client, data []byte, now time.Time) {
-	cmd := parseCommand(data, c.admin)
+	cmd := parseCommand(data)
 	if cmd.kind == cmdInvalid {
 		return
 	}

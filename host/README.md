@@ -17,15 +17,13 @@ bezoeker ──https──▶ Cloudflare ──tunnel──▶ Synology (Docker)
 
 - Er is een **wachtwoordpagina** (`/login`). Na het inloggen blijft een sessie-cookie 30 dagen geldig. Na 10 foute
   pogingen per IP wordt dat IP 15 minuten geblokkeerd.
-- **Alleen AED-commando's** komen door: `DrLove.btn` 1–4 (kort/lang/dubbel), de ladder (STERNUM K1–K2, APEX K1–K3),
+- **Alleen AED-commando's en het Beheer-paneel** komen door: `DrLove.btn` 1–4 (kort/lang/dubbel), de ladder (STERNUM K1–K2, APEX K1–K3),
   de flitssync en `on`. Elk bericht wordt opnieuw opgebouwd uit gecontroleerde velden. Instellingen, presets
   opslaan, OTA-updates en de WLED-webpagina's zijn niet bereikbaar.
-- **Beheer (optioneel):** met `DRLOVE_ADMIN_PASSWORD` log je in als beheerder. Je ziet dan in het menu een paneel
-  *Beheer* en mag daarnaast ook `ps` (preset 1–250 kiezen), `bri` (1–255) en `seg` als object met alleen `fx`,
-  `pal`, `sx`, `ix` (0–255) en `col` (1–3 RGB-kleuren). Ook deze berichten worden opnieuw opgebouwd en tellen mee
-  voor de limieten. `/drlove/meta` geeft beheerders alleen de namen van effecten, paletten en presets. Presets
-  opslaan of wissen, instellingen, segmentindeling, wifi, reboot, OTA en bestanden blijven ook voor beheerders
-  dicht. Daarvoor gebruik je WLED zelf (zie [Volledige WLED-pagina op afstand](#volledige-wled-pagina-op-afstand)).
+- **Beheer-paneel:** iedereen die is ingelogd mag ook `ps` (preset 1–250 kiezen), `bri` (1–255) en `seg` als object
+  met alleen `fx`, `pal`, `sx`, `ix` (0–255) en `col` (1–3 RGB-kleuren). Ook deze berichten worden opnieuw opgebouwd
+  en tellen mee voor de limieten. `/drlove/meta` geeft alleen de namen van effecten, paletten en presets. Presets
+  opslaan of wissen, instellingen, segmentindeling, wifi, reboot, OTA en bestanden blijven dicht. Daarvoor gebruik je WLED zelf (zie [Volledige WLED-pagina op afstand](#volledige-wled-pagina-op-afstand)).
 - De server houdt **één verbinding** met WLED open en verdeelt de status en de LED-kleuren over alle bezoekers. WLED
   zelf kan maar een paar websocket-clients aan. De LED-feed loopt alleen als er iemand kijkt.
 - **Meer kijkers belasten de ESP niet**: die levert altijd één stroom (163 leds × 25 frames/s). Per kijker kost het
@@ -59,7 +57,7 @@ Manager met *Project → Actie → Bouwen* (of `docker compose pull && docker co
 | `latest`, `v1.2.3` | bij elke release (tag `v*`); zet `DRLOVE_TAG` in `.env` |
 | `edge` (standaard) | bij elke push naar `main` die `host/` of `sim/` wijzigt; de nieuwste stand |
 
-> Iedereen met het wachtwoord kan het kostuum ook uitzetten (`on`). Het wachtwoord wijzigen in `.env` en het project
+> Iedereen met het wachtwoord kan het kostuum ook uitzetten (`on`) en presets, effecten en kleuren kiezen. Het wachtwoord wijzigen in `.env` en het project
 > herstarten logt iedereen uit.
 
 ## Volledige WLED-pagina op afstand
@@ -81,8 +79,8 @@ WLED-interface, dan zijn dit de veilige routes:
 - **Tailscale** op de NAS (subnet router voor je thuisnetwerk) en op je telefoon. Dan open je gewoon
   `http://<WLED-IP>` alsof je thuis bent, zonder dat er iets publiek staat.
 
-Gebruik voor bezoekers altijd deze host. Het beheerderswachtwoord is bedoeld voor jezelf of de crew tijdens de
-optocht: genoeg om effecten en presets te kiezen, zonder dat iemand het kostuum kan verbouwen.
+Gebruik voor bezoekers altijd deze host: genoeg om effecten en presets te kiezen, zonder dat iemand het kostuum kan
+verbouwen.
 
 ## Lokaal ontwikkelen
 
@@ -90,8 +88,8 @@ Simulator en server draaien direct vanuit de repo. three.js komt in dat geval va
 
 ```sh
 cd host
-DRLOVE_PASSWORD=testtest123 DRLOVE_ADMIN_PASSWORD=beheer123456 go run . -web ../sim -wled 192.168.1.120 -listen 127.0.0.1:8090
-# open http://127.0.0.1:8090  (bezoeker testtest123, beheerder beheer123456)
+DRLOVE_PASSWORD=testtest123 go run . -web ../sim -wled 192.168.1.120 -listen 127.0.0.1:8090
+# open http://127.0.0.1:8090  (wachtwoord testtest123)
 go test -race ./...
 ```
 
@@ -105,11 +103,10 @@ host.
 | Omgevingsvariabele | Standaard | |
 |---|---|---|
 | `DRLOVE_PASSWORD` | – | verplicht, minimaal 8 tekens |
-| `DRLOVE_ADMIN_PASSWORD` | leeg (geen beheer) | optioneel, minimaal 12 tekens en anders dan `DRLOVE_PASSWORD` |
 | `WLED_HOST` | `drlove.local` | gebruik in Docker een IP-adres |
 | `SCENE` | `Defribilator_Proto` | scene in `sim/scenes` |
 | `RATE_PER_SEC` / `RATE_BURST` | 6 / 12 | drukken per bezoeker |
 | `GLOBAL_RATE_PER_SEC` | 25 | alle bezoekers samen |
 | `MAX_HOLD_SEC` | 8 | maximale tijd dat een knop vastgehouden mag worden |
 | `MAX_VISITORS` | 100 | gelijktijdige verbindingen |
-| `SESSION_SECRET` | afgeleid van de wachtwoorden | optioneel; zonder vaste waarde logt een ander (beheerders)wachtwoord iedereen uit. Een nieuw beheerderswachtwoord beëindigt altijd de beheerderssessies |
+| `SESSION_SECRET` | afgeleid van het wachtwoord | optioneel |

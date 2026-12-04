@@ -51,8 +51,6 @@ func main() {
 	wled := flag.String("wled", env("WLED_HOST", "drlove.local"), "IP of hostnaam van WLED (WLED_HOST)")
 	scene := flag.String("scene", env("SCENE", "Defribilator_Proto"), "scene in scenes/ (SCENE)")
 	password := flag.String("password", os.Getenv("DRLOVE_PASSWORD"), "wachtwoord voor bezoekers (DRLOVE_PASSWORD)")
-	admin := flag.String("admin-password", os.Getenv("DRLOVE_ADMIN_PASSWORD"),
-		"optioneel beheerderswachtwoord: ook presets, helderheid, effect en kleur (DRLOVE_ADMIN_PASSWORD)")
 	health := flag.Bool("healthcheck", false, "controleer een draaiende server (voor Docker HEALTHCHECK)")
 	flag.Parse()
 
@@ -61,9 +59,6 @@ func main() {
 	}
 	if len(*password) < 8 {
 		log.Fatal("stel DRLOVE_PASSWORD in (minimaal 8 tekens)")
-	}
-	if *admin != "" && (len(*admin) < 12 || *admin == *password) {
-		log.Fatal("DRLOVE_ADMIN_PASSWORD moet minimaal 12 tekens zijn en anders dan DRLOVE_PASSWORD")
 	}
 	if _, err := os.Stat(filepath.Join(*web, "viewer", "index.html")); err != nil {
 		log.Fatalf("geen simulator in %s: %v", *web, err)
@@ -77,7 +72,7 @@ func main() {
 		globalRate: envFloat("GLOBAL_RATE_PER_SEC", 25),
 		maxHold:    time.Duration(envFloat("MAX_HOLD_SEC", 8) * float64(time.Second)),
 	})
-	a := newAuth(*password, *admin, os.Getenv("SESSION_SECRET"))
+	a := newAuth(*password, os.Getenv("SESSION_SECRET"))
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -90,7 +85,7 @@ func main() {
 		defer c()
 		srv.Shutdown(sctx)
 	}()
-	log.Printf("♥ Dr Love host op %s, WLED %s, scene %s, beheer %t", *listen, *wled, *scene, *admin != "")
+	log.Printf("♥ Dr Love host op %s, WLED %s, scene %s", *listen, *wled, *scene)
 	if err := srv.ListenAndServe(); err != http.ErrServerClosed {
 		log.Fatal(err)
 	}
@@ -126,7 +121,7 @@ func routes(a *auth, h *hub, webDir, scene string) http.Handler {
 	})
 	mux.Handle("/ws", a.require(http.HandlerFunc(h.serveWS)))
 	mux.Handle("/drlove/live", a.require(http.HandlerFunc(h.serveLive)))
-	mux.Handle("/drlove/meta", a.requireAdmin(http.HandlerFunc(h.serveMeta)))
+	mux.Handle("/drlove/meta", a.require(http.HandlerFunc(h.serveMeta)))
 	mux.Handle("/", a.require(static))
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

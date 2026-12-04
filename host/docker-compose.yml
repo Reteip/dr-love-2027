@@ -8,7 +8,6 @@ services:
     restart: unless-stopped
     environment:
       DRLOVE_PASSWORD: ${DRLOVE_PASSWORD:?zet DRLOVE_PASSWORD in .env}
-      DRLOVE_ADMIN_PASSWORD: ${DRLOVE_ADMIN_PASSWORD:-}
       WLED_HOST: ${WLED_HOST:?zet WLED_HOST in .env (IP van het kostuum)}
       SCENE: ${SCENE:-Defribilator_Proto}
       RATE_PER_SEC: ${RATE_PER_SEC:-6}
