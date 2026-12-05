@@ -217,7 +217,7 @@ class DrLoveGames : public Usermod {
       if (user.isNull()) user = root.createNestedObject("u");
       JsonArray arr = user.createNestedArray(FPSTR(_name));
       if (!enabled) { arr.add(F("uit")); return; }
-      arr.add(engine.active() ? g::gameName(engine.getGame()) : "ARC1 lang = menu");
+      arr.add(engine.active() ? g::gameName(engine.getGame()) : "ARC1 of ARC2 = menu");
     }
 
     void addToConfig(JsonObject& root) override {

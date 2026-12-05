@@ -217,7 +217,7 @@ Usermod **DrLove Games** (`drlove_games.cpp`, logica in `games/`) gebruikt de tw
 (`background`, 0–255): Matrix = cijfers en iconen, schouders = meters (ARC1 links, ARC2 rechts),
 hoofdband = rad/lading, bak-bovenrand = status (bij bier tappen loopt de hele bak-rand vol). Het werkt ook met één speler.
 
-- **ARC1 lang** opent het menu. Daarin blader je met **ARC1 kort** (terug) en **ARC2 kort** (vooruit);
+- **ARC1 of ARC2** opent meteen het menu als er een gewoon programma draait. Daarin blader je met **ARC1 kort** (terug) en **ARC2 kort** (vooruit);
   **ARC1 lang** kiest (icoon knippert, dan start het spel), **ARC2 lang** sluit het menu.
 - Wacht het spel op jou, dan ademt de onderkant van de schouders in de spelerskleur: druk op je knop.
 - De uitslag blijft 5 s staan, daarna begint hetzelfde spel opnieuw. ARC1 kort = meteen opnieuw,

@@ -44,9 +44,8 @@ void tearDown() {}
 
 void test_menu_open_browse_and_exit() {
   tap(0);
-  TEST_ASSERT_FALSE(e.active());          // short press does nothing while idle
-  hold(0, LONG_MS + 50);
-  TEST_ASSERT_EQUAL(State::Menu, e.getState());
+  TEST_ASSERT_EQUAL(State::Menu, e.getState());   // any press opens the menu right away
+  TEST_ASSERT_EQUAL(Game::Love, e.getGame());     // ...without also browsing
   tap(1);
   TEST_ASSERT_EQUAL(Game::Beer, e.getGame());
   tap(0);
@@ -54,6 +53,11 @@ void test_menu_open_browse_and_exit() {
   TEST_ASSERT_EQUAL(Game::EightBall, e.getGame());   // wraps around
   hold(1, LONG_MS + 50);
   TEST_ASSERT_FALSE(e.active());
+  hold(1, LONG_MS + 50);   // ARC2 opens it too, and holding does not close it again
+  TEST_ASSERT_EQUAL(State::Menu, e.getState());
+  hold(1, LONG_MS + 50);   // close
+  hold(0, LONG_MS + 50);   // holding ARC1 to open must not pick a game
+  TEST_ASSERT_EQUAL(State::Menu, e.getState());
 }
 
 void test_games_do_not_time_out() {

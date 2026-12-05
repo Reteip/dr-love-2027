@@ -437,9 +437,6 @@ void Engine::onShort(uint8_t btn, uint32_t now) {
 
 void Engine::onLong(uint8_t btn, uint32_t now) {
   switch (state) {
-    case State::Idle:
-      if (btn == 0) enter(State::Menu, now);
-      break;
     case State::Menu:
       enter(btn == 0 ? State::Intro : State::Idle, now);
       break;
@@ -451,6 +448,11 @@ void Engine::onLong(uint8_t btn, uint32_t now) {
 }
 
 void Engine::onDown(uint8_t btn, uint32_t now) {
+  if (state == State::Idle) {
+    // Any arcade press opens the menu; enter() keeps this press from also browsing or picking.
+    enter(State::Menu, now);
+    return;
+  }
   if (state != State::Play) return;
   const uint8_t bit = uint8_t(1u << btn);
   switch (game) {
